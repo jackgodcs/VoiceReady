@@ -1,0 +1,159 @@
+use anyhow::{bail, ensure, Result};
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+use voicekey_core::util::{data_file, now_ms};
+
+pub fn directory() -> PathBuf {
+    std::fs::read_to_string(data_file("records-path.txt")).ok().filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| data_file("Records"))
+}
+
+pub fn open() -> Result<Connection> {
+    let root = directory();
+    std::fs::create_dir_all(&root)?;
+    let db = Connection::open(root.join("records.sqlite3"))?;
+    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY,title TEXT NOT NULL,duration INTEGER DEFAULT 0,source TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY,session INTEGER REFERENCES sessions(id) ON DELETE CASCADE,start INTEGER,finish INTEGER,speaker TEXT,content TEXT);
+        CREATE INDEX IF NOT EXISTS timeline ON lines(session,start);")?;
+    Ok(db)
+}
+
+pub fn recording(id: i64, speaker: &str) -> PathBuf {
+    directory().join(format!("{id}-{speaker}.opus"))
+}
+
+fn delete(db: &Connection, id: i64) -> Result<()> {
+    ensure!(id > 0 && id != crate::studio::current(), "请先结束转写");
+    for speaker in ["mic", "system", "file"] {
+        let path = recording(id, speaker);
+        if path.exists() { std::fs::remove_file(path)?; }
+    }
+    db.execute("DELETE FROM sessions WHERE id=?", [id])?;
+    Ok(())
+}
+
+pub fn expire(db: &Connection, days: u32) -> Result<()> {
+    if days == 0 { return Ok(()); }
+    ensure!(matches!(days, 7 | 30 | 90), "无效的记录保留天数");
+    let mut statement = db.prepare("SELECT id FROM sessions WHERE id < ?")?;
+    let ids = statement.query_map([now_ms().saturating_sub(days as u64 * 86400000)], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids { delete(db, id)?; }
+    Ok(())
+}
+
+fn lines(db: &Connection, id: i64, limit: i64, offset: i64) -> Result<Vec<Value>> {
+    let mut statement = db.prepare("SELECT id,start,finish,speaker,content FROM lines WHERE session=? ORDER BY start DESC,id DESC LIMIT ? OFFSET ?")?;
+    let mut values = statement.query_map(params![id,limit,offset], |row| Ok(json!({
+        "id":row.get::<_,i64>(0)?,"start":row.get::<_,i64>(1)?,"end":row.get::<_,i64>(2)?,"speaker":row.get::<_,String>(3)?,"text":row.get::<_,String>(4)?
+    })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    values.reverse();
+    Ok(values)
+}
+
+fn stamp(ms: i64, separator: char) -> String {
+    format!("{:02}:{:02}:{:02}{separator}{:03}", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
+}
+
+fn format_lines(mut rows: Vec<Value>, kind: &str, times: bool, speakers: bool) -> Result<String> {
+    let mut output = if kind == "vtt" { "WEBVTT\n\n".to_owned() } else { String::new() };
+    for (index, row) in rows.iter_mut().enumerate() {
+        let start = row["start"].as_i64().unwrap_or_default();
+        let end = row["end"].as_i64().unwrap_or_default().max(start + 20);
+        let text = row["text"].as_str().unwrap_or_default();
+        let speaker = match row["speaker"].as_str() { Some("mic") => "我", Some("system") => "电脑声音", _ => "文件" };
+        if kind == "json" {
+            if let Some(fields) = row.as_object_mut() {
+                if !times { fields.remove("start"); fields.remove("end"); }
+                if !speakers { fields.remove("speaker"); }
+            }
+            continue;
+        }
+        let subtitle = matches!(kind, "srt" | "vtt");
+        if subtitle {
+            let separator = if kind == "srt" { ',' } else { '.' };
+            output.push_str(&format!("{}\n{} --> {}\n", index + 1, stamp(start, separator), stamp(end, separator)));
+        } else if times { output.push_str(&format!("[{}] ", stamp(start, '.'))); }
+        if speakers { output.push_str(&format!("{speaker}：")); }
+        if subtitle { output.push_str(&text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace(['\r','\n'], " ")); }
+        else { output.push_str(text); }
+        output.push_str(if subtitle || kind == "md" { "\n\n" } else { "\n" });
+    }
+    if kind == "json" { return Ok(serde_json::to_string_pretty(&rows)?); }
+    Ok(output)
+}
+
+#[tauri::command]
+pub async fn records(app: AppHandle, action: String, args: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || handle(&app, &action, args).map_err(|error| error.to_string())).await.map_err(|error| error.to_string())?
+}
+
+fn handle(app: &AppHandle, action: &str, args: Value) -> Result<Value> {
+    let id = args["id"].as_i64().unwrap_or_default();
+    let text = args["text"].as_str().unwrap_or_default().trim();
+    if action == "default-folder" {
+        ensure!(!crate::studio::active(), "转写期间不能切换目录");
+        std::fs::write(data_file("records-path.txt"), "")?;
+        return Ok(json!(directory()));
+    }
+    if action == "folder" {
+        if let Some(folder) = app.dialog().file().blocking_pick_folder() {
+            ensure!(!crate::studio::active(), "转写期间不能切换目录");
+            let root = folder.into_path()?.join("VoiceReady");
+            std::fs::create_dir_all(&root)?;
+            std::fs::write(data_file("records-path.txt"), root.to_string_lossy().as_bytes())?;
+        }
+        return Ok(json!(directory()));
+    }
+    let db = open()?;
+    match action {
+        "list" => {
+            let mut statement = db.prepare("SELECT id,title,duration,source FROM sessions WHERE ?1='' OR instr(lower(title),lower(?1)) OR EXISTS(SELECT 1 FROM lines WHERE session=sessions.id AND instr(lower(content),lower(?1))) ORDER BY id DESC LIMIT 100 OFFSET ?2")?;
+            let rows = statement.query_map(params![text,args["offset"].as_u64().unwrap_or(0)], |row| Ok(json!({"id":row.get::<_,i64>(0)?,"title":row.get::<_,String>(1)?,"duration":row.get::<_,i64>(2)?,"source":row.get::<_,String>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            return Ok(json!(rows));
+        }
+        "read" => {
+            let mut audio = Vec::new();
+            if id != crate::studio::current() {
+                for speaker in ["mic", "system", "file"] {
+                    let path = recording(id, speaker);
+                    if path.is_file() {
+                        app.asset_protocol_scope().allow_file(&path)?;
+                        audio.push(json!({"speaker":speaker,"path":path}));
+                    }
+                }
+            }
+            return Ok(json!({"audio":audio,"rows":lines(&db,id,200,args["offset"].as_i64().unwrap_or(0))?}));
+        }
+        "delete" => delete(&db,id)?,
+        "rename" => { ensure!(!text.is_empty(), "标题不能为空"); db.execute("UPDATE sessions SET title=? WHERE id=?", params![text,id])?; }
+        "edit" => { ensure!(!text.is_empty(), "段落内容不能为空"); db.execute("UPDATE lines SET content=? WHERE id=?", params![text,id])?; }
+        "copy" | "export" => {
+            let kind = if action == "copy" { "txt" } else { args["kind"].as_str().unwrap_or("txt") };
+            ensure!(matches!(kind,"txt" | "md" | "srt" | "vtt" | "json"), "导出格式错误");
+            let contents = format_lines(lines(&db,id,-1,0)?,kind,args["times"] == true,args["speakers"] == true)?;
+            if action == "copy" { return Ok(json!(contents)); }
+            if let Some(path) = app.dialog().file().set_file_name(format!("VoiceReady-{id}.{kind}")).add_filter(kind,&[kind]).blocking_save_file() {
+                std::fs::write(path.into_path()?, contents)?;
+                return Ok(json!(true));
+            }
+        }
+        _ => bail!("未知记录操作"),
+    }
+    Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn subtitle_timing_and_json_privacy() -> Result<()> {
+        let rows = vec![json!({"start":3723004,"end":3724005,"speaker":"mic","text":"测试"})];
+        assert_eq!(format_lines(rows.clone(),"srt",false,true)?,"1\n01:02:03,004 --> 01:02:04,005\n我：测试\n\n");
+        assert!(format_lines(rows.clone(),"vtt",false,false)?.starts_with("WEBVTT\n\n1\n01:02:03.004"));
+        assert_eq!(serde_json::from_str::<Value>(&format_lines(rows,"json",false,false)?)?,json!([{"text":"测试"}]));
+        Ok(())
+    }
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#263965"/>
+      <stop offset=".52" stop-color="#142345"/>
+      <stop offset="1" stop-color="#0a122b"/>
+    </linearGradient>
+    <linearGradient id="voice" gradientUnits="userSpaceOnUse" x1="23" y1="72" x2="103" y2="37">
+      <stop stop-color="#7284ff"/>
+      <stop offset=".48" stop-color="#35cbff"/>
+      <stop offset="1" stop-color="#5dffcd"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="30" fill="url(#plate)"/>
+  <path d="M26 58v10m17-26v32m17-44v27m17-15v5" fill="none" stroke="url(#voice)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M43 74l16 19q5 6 10-1l32-53" fill="none" stroke="url(#voice)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

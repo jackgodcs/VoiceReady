@@ -1,0 +1,14 @@
+VoiceReady 1.0.0 — 来源与权利声明
+
+维护者：jackgodcs <cshuan100@gmail.com>
+项目地址：https://github.com/jackgodcs/VoiceReady
+
+本仓库从原有工作树导入，不包含此前的提交图谱。初始提交者不等于所有源文件的作者。
+原项目：VoiceKey，历史地址 https://github.com/J3n5en/voicekey
+迁移时 GitHub 所示上游：https://github.com/anyshu/voicekey
+上游基线：55a023969d5184af94d31608595e5ff8dc3813df（J3n5en、MrDgbot 等）
+迁移前快照：0a5ff7518d9aea9c40ac4cd3fcddd014e5d571f5
+
+继承部分包括语音识别与协议、平台输入、模型推理、部分桌面界面、移动端与历史实现。原作者保留其权利。未在上游基线发现明确的仓库级许可证，未确认另行再分发授权。本声明不是授权书。
+
+VoiceReady 增加了桌面工作台、系统音频采集、字幕、历史记录、文件处理及新产品标识等。社区与商业许可只覆盖维护者有权授权的原创增量，不包括其调用的上游实现或依赖。若需确认特定文件权属，请通过邮箱联系。

@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: universal-apple-darwin
+            rust: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Version
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF_TYPE" == tag ]] || VER="0.0.0"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      # 固定的自签名证书：签名标识不随版本变化，更新后辅助功能等授权不丢失
+      - name: Signing certificate (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "$MACOS_CERTIFICATE" ]]; then
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/sign.keychain-db"
+          KP=$(openssl rand -hex 16)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "MACOS_IDENTITY=VoiceKey Self-Signed" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npm ci
+          UPDATER=false
+          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            UPDATER=true
+          fi
+          echo "UPDATER=$UPDATER" >> "$GITHUB_ENV"
+          npx tauri build --target ${{ matrix.target }} --config "{\"version\":\"$VER\",\"bundle\":{\"createUpdaterArtifacts\":$UPDATER,\"macOS\":{\"signingIdentity\":\"${MACOS_IDENTITY:--}\"}}}"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          B=target/universal-apple-darwin/release/bundle/macos
+          Scripts/dmg.sh "dist/VoiceReady-$VER.dmg" $B/VoiceReady.app app/src-tauri/icons/icon.icns
+          if [[ "$UPDATER" == true ]]; then
+            cp $B/VoiceReady.app.tar.gz "dist/VoiceReady-$VER-mac.app.tar.gz"
+            cp $B/VoiceReady.app.tar.gz.sig "dist/VoiceReady-$VER-mac.app.tar.gz.sig"
+          fi
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p dist
+          B=target/x86_64-pc-windows-msvc/release/bundle
+          cp $B/nsis/*-setup.exe "dist/VoiceReady-$VER-x64-setup.exe"
+          if [[ "$UPDATER" == true ]]; then
+            cp $B/nsis/*-setup.exe.sig "dist/VoiceReady-$VER-x64-setup.exe.sig"
+          fi
+          cp $B/msi/*_zh-CN.msi "dist/VoiceReady-$VER-x64.msi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceReady-${{ runner.os }}
+          path: dist/*
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Updater manifest
+        if: hashFiles('dist/*.sig') != ''
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          MAC="VoiceReady-$VER-mac.app.tar.gz"
+          WIN="VoiceReady-$VER-x64-setup.exe"
+          jq -n --arg v "$VER" --arg d "$(date -u +%FT%TZ)" \
+            --arg ms "$(cat dist/$MAC.sig)" --arg mu "$URL/$MAC" --arg ws "$(cat dist/$WIN.sig)" --arg wu "$URL/$WIN" \
+            '{version: $v, pub_date: $d, platforms: {
+              "darwin-aarch64": {signature: $ms, url: $mu},
+              "darwin-x86_64": {signature: $ms, url: $mu},
+              "windows-x86_64": {signature: $ws, url: $wu}}}' > dist/latest.json
+          rm dist/*.sig
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "VoiceReady $GITHUB_REF_NAME" --generate-notes \
+            --notes "Windows 提供安装程序（setup.exe）与 MSI 两种格式。macOS 通用 DMG 未经 Apple 公证。"
