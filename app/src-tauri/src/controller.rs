@@ -138,6 +138,7 @@ pub struct Ctl {
     mode: Mode,
     recording: bool,
     auto_stop: bool,
+    preview: bool,
     heard_voice: bool,
     last_voice: Instant,
     typer: Option<Typer>,
@@ -189,6 +190,7 @@ pub fn spawn(app: AppHandle, qwen: Arc<QwenEngine>, rx: UnboundedReceiver<Msg>) 
         mode: Mode::Idle,
         recording: false,
         auto_stop: false,
+        preview: false,
         heard_voice: false,
         last_voice: Instant::now(),
         typer: None,
@@ -299,6 +301,9 @@ impl Ctl {
                     self.prewarm();
                 }
             }
+            HotEvent::LongPress | HotEvent::Tap if self.mode == Mode::Compare => {
+                ui::hud_error(&self.app,"请先结束渠道对比，再使用语音输入");
+            }
             HotEvent::LongPress => match self.mode {
                 Mode::Single(_) | Mode::Pick => self.resume(false),
                 _ => self.begin(false),
@@ -309,9 +314,6 @@ impl Ctl {
                 }
             }
             HotEvent::Tap => {
-                if self.mode == Mode::Compare {
-                    return;
-                }
                 if self.recording {
                     self.end()
                 } else if matches!(self.mode, Mode::Single(_) | Mode::Pick) {
@@ -348,12 +350,20 @@ impl Ctl {
         }
     }
 
-    fn start_recorder(&mut self, compare: bool) -> Option<voicekey_core::Audio> {
-        self.meter = None;
+    fn start_recorder(&mut self, compare: bool, channels: &[Channel], mut settings: Settings) -> Option<voicekey_core::Audio> {
+        if let Err(error) = crate::access::resolve_input(&mut settings) {
+            ui::hud_error(&self.app,&error.to_string());
+            return None;
+        }
+        if !crate::access::allowed(&self.app,channels) {
+            ui::hud_error(&self.app,"请在主窗口确认云端授权，再按语音快捷键");
+            crate::studio::show(&self.app,"authorize");
+            return None;
+        }
         let tx = self.tx.clone();
-        let settings = self.settings();
         let mic = settings.mic;
-        crate::studio::dictating(true);
+        self.meter = None;
+        crate::studio::dictating(true,(settings.input_source == "mic").then(|| mic.clone()));
         #[cfg(windows)]
         if settings.input_source != "mic" {
             let (sender, audio) = mpsc::unbounded_channel();
@@ -380,6 +390,7 @@ impl Ctl {
                 if let Err(error) = result { let _ = tx.send(Msg::CaptureError(generation, error.to_string())); }
             });
             self.recording = true;
+            let _ = self.app.emit_to("main","input-active",true);
             self.heard_voice = false;
             self.last_voice = Instant::now();
             ui::set_tray_active(&self.app, true);
@@ -397,13 +408,14 @@ impl Ctl {
             Ok((r, audio)) => {
                 self.recorder = r;
                 self.recording = true;
+                let _ = self.app.emit_to("main","input-active",true);
                 self.heard_voice = false;
                 self.last_voice = Instant::now();
                 ui::set_tray_active(&self.app, true);
                 Some(audio)
             }
             Err(e) => {
-                crate::studio::dictating(false);
+                crate::studio::dictating(false,None);
                 if compare {
                     let _ = self.app.emit_to("main", "compare-error", format!("{e:#}。请检查麦克风权限和音频输入设备后重试。"));
                 } else {
@@ -419,6 +431,7 @@ impl Ctl {
             return;
         }
         self.recording = false;
+        let _ = self.app.emit_to("main","input-active",false);
         self.auto_stop = false;
         if let Some(mut r) = self.recorder.take() {
             r.stop();
@@ -426,7 +439,7 @@ impl Ctl {
         if let Some(task) = self.shared_input.take() { task.abort(); }
         #[cfg(windows)]
         if let Some(running) = self.playback.take() { running.store(false, Ordering::Relaxed); }
-        crate::studio::dictating(false);
+        crate::studio::dictating(false,None);
         ui::set_tray_active(&self.app, false);
     }
 
@@ -451,11 +464,12 @@ impl Ctl {
         if s.channel == Channel::All {
             return self.begin_multi(Mode::Pick, s.multi, auto_stop);
         }
-        let Some(audio) = self.start_recorder(false) else { return };
+        let Some(audio) = self.start_recorder(false,&[s.channel],s.clone()) else { return };
         self.auto_stop = auto_stop;
         self.gen += 1;
         self.mode = Mode::Single(s.channel);
-        self.typer = s.streaming.then(Typer::default);
+        self.preview = crate::studio::input_preview(&self.app);
+        self.typer = (s.streaming && !self.preview).then(Typer::default);
         self.segs = Segments::default();
         let seg = self.segs.start();
         ui::hud(&self.app, "listen", "", s.channel);
@@ -467,7 +481,18 @@ impl Ctl {
         if self.recording || !matches!(self.mode, Mode::Single(_) | Mode::Pick) {
             return;
         }
-        let Some(audio) = self.start_recorder(false) else { return };
+        let settings = self.settings();
+        let channels = if settings.channel == Channel::All { settings.multi.clone() } else { vec![settings.channel] };
+        let same_channel = match self.mode {
+            Mode::Single(channel) => channel == settings.channel,
+            Mode::Pick => settings.channel == Channel::All && self.rows.iter().map(|row| row.channel).eq(channels.iter().copied()),
+            _ => false,
+        };
+        if !same_channel || self.preview != crate::studio::input_preview(&self.app) {
+            ui::hud_error(&self.app,"上一条输入尚未完成，请等待定稿、选择候选或按 Esc 取消后重试");
+            return;
+        }
+        let Some(audio) = self.start_recorder(false,&channels,settings) else { return };
         self.auto_stop = auto_stop;
         self.timeout_token += 1;
         if let Mode::Single(ch) = self.mode {
@@ -492,14 +517,19 @@ impl Ctl {
 
     fn hud_single(&self, ch: Channel) {
         let text = if self.settings.read().unwrap().live_text { self.segs.text() } else { String::new() };
-        ui::hud(&self.app, if self.recording { "listen" } else { "wait" }, &text, ch);
+        let state = if self.recording { "listen" } else { "wait" };
+        if self.preview && !pf::secure_input() {
+            let _ = self.app.emit_to("main", "input-progress", serde_json::json!({"state":state,"text":text}));
+        }
+        ui::hud(&self.app, state, &text, ch);
     }
 
     fn begin_multi(&mut self, mode: Mode, channels: Vec<Channel>, auto_stop: bool) {
-        let Some(audio) = self.start_recorder(mode == Mode::Compare) else { return };
+        let Some(audio) = self.start_recorder(mode == Mode::Compare,&channels,self.settings()) else { return };
         self.auto_stop = auto_stop;
         self.gen += 1;
         self.mode = mode;
+        self.preview = mode == Mode::Pick && crate::studio::input_preview(&self.app);
         self.sel = 0;
         self.user_picked = false;
         self.choose_pending = false;
@@ -596,6 +626,7 @@ impl Ctl {
                 let typer = self.typer.take();
                 let error = self.segs.error.take();
                 let streamed = typer.is_some();
+                if error.is_none() && !text.is_empty() { crate::records::input(&self.app,&text); }
                 if let Some(mut t) = typer {
                     // 定稿可能与流式结果不同（数字/标点整理），按差异修正；之后到达的迟到片段丢弃
                     if !text.is_empty() {
@@ -604,18 +635,16 @@ impl Ctl {
                     t.finish();
                 }
                 if let Some(e) = error {
-                    if !streamed && !text.is_empty() {
+                    if !streamed && !self.preview && !text.is_empty() {
                         pf::paste(&text);
                     }
                     ui::hud_error(&self.app, &format!("识别失败：{e}"));
-                } else if streamed {
-                    ui::hud_hide(&self.app, 0);
-                } else if text.is_empty() {
+                } else if text.trim().is_empty() {
                     ui::hud(&self.app, "info", "没有识别到内容", ch);
                     ui::hud_hide(&self.app, 1000);
                 } else {
                     ui::hud_hide(&self.app, 0);
-                    pf::paste(&text);
+                    if !streamed && !self.preview { pf::paste(&text); }
                 }
             }
             Mode::Pick | Mode::Compare => {
@@ -686,7 +715,7 @@ impl Ctl {
         }
         self.stop_recording();
         match self.mode {
-            Mode::Single(ch) => ui::hud(&self.app, "wait", "", ch),
+            Mode::Single(ch) => self.hud_single(ch),
             Mode::Pick | Mode::Compare => {
                 self.released_at = Some(Instant::now());
                 for r in &mut self.rows {
@@ -799,12 +828,14 @@ impl Ctl {
             return;
         }
         let text = r.text.clone();
+        crate::records::input(&self.app,&text);
         let ch = r.channel;
         if self.settings().last_pick != Some(ch) {
             crate::update_settings(&self.app, |s| s.last_pick = Some(ch));
         }
         let front = self.front.take();
         self.cancel();
+        if self.preview { return; }
         tauri::async_runtime::spawn(async move {
             if let Some(f) = front {
                 f.activate();

@@ -22,6 +22,13 @@ fn processes() -> Vec<(u32, String)> {
     entries
 }
 
+pub fn default_output() -> Result<String> {
+    wasapi::initialize_mta().ok()?;
+    let result = (|| -> Result<String> { Ok(DeviceEnumerator::new()?.get_default_device(Direction::Render)?.get_id()?) })();
+    unsafe { wasapi::deinitialize(); }
+    result
+}
+
 pub fn sources() -> Result<Value> {
     wasapi::initialize_mta().ok()?;
     let result = enumerate();

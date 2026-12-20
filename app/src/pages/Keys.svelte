@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  onDestroy(()=>{if(app.recording){app.recording=false;void call('record_shortcut',{on:false})}});
   import { app, save } from "../lib/store.svelte";
   import { call } from "../lib/api";
 

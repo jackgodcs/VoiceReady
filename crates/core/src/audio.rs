@@ -145,15 +145,18 @@ pub struct Recorder {
     shared: Arc<Mutex<Shared>>,
 }
 
+pub fn resolve_microphone(name: &str) -> Result<String> {
+    if !name.is_empty() { return Ok(name.to_owned()); }
+    Ok(cpal::default_host().default_input_device().ok_or_else(|| anyhow!("没有可用的麦克风"))?.name()?)
+}
+
 impl Recorder {
-    /// mic 为设备名，找不到时回落系统默认
     pub fn start(mic: Option<&str>, on_level: impl Fn(f32) + Send + 'static) -> Result<(Self, Audio)> {
         let host = cpal::default_host();
-        let device = mic
-            .filter(|m| !m.is_empty())
-            // 同名蓝牙输出/输入可能是不同 ID；实际采集仍只匹配已就绪的输入设备。
-            .and_then(|m| selected_device(&host, m))
-            .or_else(|| host.default_input_device())
+        let device = match mic.filter(|name| !name.is_empty()) {
+            Some(name) => selected_device(&host,name),
+            None => host.default_input_device(),
+        }
             .ok_or_else(|| anyhow!("没有可用的麦克风"))?;
         let config = device.default_input_config().map_err(|e| anyhow!("麦克风打开失败：{e}"))?;
         if config.channels() == 0 {

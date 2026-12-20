@@ -51,7 +51,7 @@
     <div class="group left">
       <div class="row">
         <div class="lbl">输入设备</div>
-        <select class="sel" value={app.s!.mic} onchange={(e) => { save({ mic: e.currentTarget.value }); call("meter", { on: true }); }}>
+        <select class="sel" value={app.s!.mic} onchange={(e) => { save({ defaultMic: e.currentTarget.value, followMic: true }); call("meter", { on: true }); }}>
           <option value="">系统默认</option>
           {#each app.mics as m}<option value={m}>{m}</option>{/each}
         </select>

@@ -16,7 +16,7 @@
         rows = data.rows;
         positioning = data.positioning;
       });
-      await emitTo("studio", "caption-ready");
+      await emitTo("main", "caption-ready");
       const saved = JSON.parse(localStorage.getItem("caption-bounds") || "{}");
       if (saved.width) await window.setSize(new PhysicalSize(saved.width, saved.height));
       if (saved.x != null) await window.setPosition(new PhysicalPosition(saved.x, saved.y));
@@ -43,9 +43,9 @@
     {:else}<p>拖动字幕到合适的位置</p>{/each}
   </div>
   {#if positioning}
-    <button class="done" onclick={() => emitTo("studio", "caption-positioned")}>完成调整</button>
+    <button class="done" onclick={() => emitTo("main", "caption-positioned")}>完成调整</button>
   {:else}
-    <button class="close" aria-label="隐藏字幕" onclick={() => emitTo("studio","studio-action","captions")}>×</button>
+    <button class="close" aria-label="隐藏字幕" onclick={() => emitTo("main","studio-action","captions")}>×</button>
   {/if}
 </section>
 {/if}

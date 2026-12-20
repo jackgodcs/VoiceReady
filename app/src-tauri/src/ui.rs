@@ -99,25 +99,7 @@ pub fn create_overlays<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 }
 
 pub fn show_settings<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        return;
-    }
-    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .initialization_script("window.__VK_VIEW = \"settings\";")
-        .title("VoiceReady 设置")
-        .inner_size(860.0, 600.0)
-        .resizable(false)
-        .maximizable(false)
-        .center();
-    #[cfg(target_os = "macos")]
-    let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    let built = b.build();
-    if let Ok(w) = built {
-        let _ = w.set_focus();
-    }
+    crate::studio::show(app,"home");
 }
 
 fn current_channel<R: Runtime>(app: &AppHandle<R>) -> Channel {
@@ -127,6 +109,9 @@ fn current_channel<R: Runtime>(app: &AppHandle<R>) -> Channel {
 /// 胶囊浮层：state = listen | wait | error | info
 pub fn hud<R: Runtime>(app: &AppHandle<R>, state: &str, text: &str, ch: Channel) {
     HUD_TOKEN.fetch_add(1, Ordering::Relaxed);
+    if matches!(state, "error" | "info") {
+        let _ = app.emit_to("main", "input-notice", text);
+    }
     let _ = app.emit_to("hud", "hud", json!({ "state": state, "text": text, "channel": ch }));
     let Some(w) = app.get_webview_window("hud") else { return };
     if !w.is_visible().unwrap_or(false) {
@@ -152,6 +137,7 @@ pub fn hud_hide<R: Runtime>(app: &AppHandle<R>, delay_ms: u64) {
             return;
         }
         let _ = app.emit_to("hud", "hud", json!({ "state": "hidden" }));
+        let _ = app.emit_to("main", "input-progress", json!({"state":"hidden","text":""}));
         tokio::time::sleep(Duration::from_millis(160)).await;
         if HUD_TOKEN.load(Ordering::Relaxed) == token {
             if let Some(w) = app.get_webview_window("hud") {
@@ -236,7 +222,9 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>, s: &Settings, paused: bool) -> taur
     };
     let mut items: Vec<Box<dyn IsMenuItem<R>>> = vec![
         Box::new(MenuItem::with_id(app, "head", head, false, None::<&str>)?),
-        Box::new(MenuItem::with_id(app, "studio", "打开转写工作台", true, None::<&str>)?),
+        Box::new(MenuItem::with_id(app, "home", "打开主窗口", true, None::<&str>)?),
+        Box::new(MenuItem::with_id(app, "studio", "实时转写", true, None::<&str>)?),
+        Box::new(MenuItem::with_id(app, "history", "历史记录", true, None::<&str>)?),
         Box::new(MenuItem::with_id(app, "transcribe", "开始 / 结束实时转写", true, None::<&str>)?),
         Box::new(MenuItem::with_id(app, "suspend", "暂停 / 继续转写", true, None::<&str>)?),
         Box::new(MenuItem::with_id(app, "captions", "显示 / 隐藏字幕", true, None::<&str>)?),
@@ -285,7 +273,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> tauri::Result
         .tooltip("VoiceReady")
         .on_tray_icon_event(|tray, event| {
             if matches!(event, tauri::tray::TrayIconEvent::DoubleClick { .. }) {
-                crate::studio::show(tray.app_handle(), "studio");
+                show_settings(tray.app_handle());
             }
         })
         .on_menu_event(|app, ev| crate::tray_event(app, ev.id().as_ref()));

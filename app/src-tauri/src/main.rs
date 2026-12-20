@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod access;
 mod controller;
 mod hotkey;
 #[cfg(windows)]
@@ -79,7 +80,7 @@ pub fn model_ready(ch: Channel) -> bool {
 
 pub fn tray_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
-        "settings" => ui::show_settings(app),
+        "settings" | "history" | "home" => studio::show(app,id),
         "input-mic" => update_settings(app, |settings| settings.input_source = "mic".into()),
         "input-system" => update_settings(app, |settings| settings.input_source = "system".into()),
         "studio" | "transcribe" | "suspend" | "captions" | "import" => studio::show(app, id),
@@ -90,12 +91,13 @@ pub fn tray_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let st = app.state::<AppState>();
             let p = !st.hk.paused.load(Ordering::Relaxed);
             st.hk.paused.store(p, Ordering::Relaxed);
+            let _ = app.emit_to("main", "input-paused", p);
             let s = st.settings.read().unwrap().clone();
             ui::refresh_tray(app, &s, p);
         }
         _ => {
             if let Some(ch) = id.strip_prefix("ch:").and_then(|c| serde_json::from_value::<Channel>(json!(c)).ok()) {
-                update_settings(app, |s| s.channel = ch);
+                update_settings(app, |s| { s.channel = ch; s.follow_channel = false; });
             }
         }
     }
@@ -134,7 +136,7 @@ fn get_state(app: AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn set_settings(app: AppHandle, settings: Settings) {
-    let mic_changed = app.state::<AppState>().settings.read().unwrap().mic != settings.mic;
+    let mic_changed = app.state::<AppState>().settings.read().unwrap().mic != if settings.follow_mic { settings.default_mic.as_deref().unwrap_or_default() } else { &settings.mic };
     update_settings(&app, |s| *s = settings);
     if mic_changed {
         send(&app, Msg::RefreshMeter);
@@ -206,6 +208,11 @@ fn compare_toggle(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn compare_stop(app: AppHandle) {
+    send(&app, Msg::CompareStop);
+}
+
+#[tauri::command]
 fn meter(app: AppHandle, on: bool) {
     send(&app, Msg::Meter(on));
 }
@@ -240,7 +247,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_state, set_settings, perm_status, perm_action, microphones, record_shortcut,
-            pick_choose, pick_key, pick_resize, compare_toggle, meter, open_url, model_download,
+            pick_choose, pick_key, pick_resize, compare_toggle, compare_stop, meter, open_url, model_download,
             update_check, update_install, studio::studio, records::records
         ])
         .setup(move |app| {
@@ -275,13 +282,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(|w, e| {
-            if w.label() == "studio" {
+            if w.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = e {
                     api.prevent_close();
+                    let _ = w.emit_to("main", "workspace-hide", ());
                     let _ = w.hide();
                 }
             }
-            if w.label() == "main" && matches!(e, WindowEvent::Destroyed) {
+            if w.label() == "main" && matches!(e, WindowEvent::Destroyed | WindowEvent::CloseRequested { .. }) {
                 let st = w.state::<AppState>();
                 let _ = st.tx.send(Msg::CompareStop);
                 let _ = st.tx.send(Msg::Meter(false));

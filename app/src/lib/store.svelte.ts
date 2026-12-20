@@ -15,7 +15,7 @@ export const app = $state({
 
 export function save(patch: Partial<Settings>) {
   if (!app.s) return;
-  app.s = { ...app.s, ...patch };
+  app.s = { ...app.s, ...patch, ...(patch.channel !== undefined ? { followChannel: false } : {}), ...(patch.mic !== undefined ? { followMic: false } : {}) };
   call("set_settings", { settings: app.s });
 }
 

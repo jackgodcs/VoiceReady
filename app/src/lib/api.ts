@@ -10,6 +10,7 @@ import iflytek from "../assets/logos/iflytek.png";
 export type Channel = "doubao" | "wetype" | "qwen" | "baidu" | "sogou" | "iflytek" | "offline" | "wetypeoffline" | "all";
 export interface Shortcut { code: number; mods: number; name: string }
 export interface Settings {
+  defaultChannel: Channel; followChannel: boolean; defaultMic: string; followMic: boolean; inputHistory: boolean;
   inputSource: string; playback: string; inputPid: number; inputProcess: string;
   channel: Channel; holdKey: string; tapShortcut: Shortcut | null; silence: number; streaming: boolean;
   liveText: boolean; mic: string; multi: Channel[]; lastPick: Channel | null; autostart: boolean; theme: string; onboarded: boolean;

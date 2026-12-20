@@ -70,6 +70,11 @@ impl Shortcut {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub channel: Channel,
+    pub default_channel: Channel,
+    pub follow_channel: bool,
+    pub default_mic: Option<String>,
+    pub follow_mic: bool,
+    pub input_history: bool,
     pub hold_key: String,
     pub tap_shortcut: Option<Shortcut>,
     pub silence: f64,
@@ -94,6 +99,11 @@ impl Default for Settings {
         let (hold, tap) = if cfg!(target_os = "macos") { ("rightAlt", (54, "右 ⌘")) } else { ("rightAlt", (0xA3, "右 Ctrl")) };
         Self {
             channel: Channel::Doubao,
+            default_channel: Channel::Doubao,
+            follow_channel: false,
+            default_mic: None,
+            follow_mic: true,
+            input_history: false,
             hold_key: hold.into(),
             tap_shortcut: Some(Shortcut { code: tap.0, mods: 0, name: tap.1.into() }),
             silence: 1.5,
@@ -118,7 +128,7 @@ impl Settings {
         let mut s: Settings = std::fs::read(data_file("settings.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+            .unwrap_or_else(|| Self { follow_channel:true, ..Default::default() });
         s.sanitize();
         s
     }
@@ -131,6 +141,10 @@ impl Settings {
 
     /// 不可用的渠道/按键回落默认
     pub fn sanitize(&mut self) {
+        if !Channel::engines().contains(&self.default_channel) { self.default_channel = Channel::Doubao; }
+        if self.follow_channel { self.channel = self.default_channel; }
+        let default_mic = self.default_mic.get_or_insert_with(|| self.mic.clone());
+        if self.follow_mic { self.mic = default_mic.clone(); }
         if !cfg!(windows) || !matches!(self.input_source.as_str(), "mic" | "system" | "app") {
             self.input_source = "mic".into();
         }
@@ -155,5 +169,28 @@ impl Settings {
 
     pub fn hold_name(&self) -> &'static str {
         voicekey_platform::hold_keys().iter().find(|k| k.id == self.hold_key).map_or("", |k| k.name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_defaults_and_overrides() {
+        let mut settings: Settings=serde_json::from_str(r#"{"mic":"原设备","channel":"wetypeoffline"}"#).unwrap();
+        settings.sanitize();
+        assert_eq!(settings.default_mic.as_deref(),Some("原设备"));
+        assert!(!settings.input_history);
+        settings.default_channel=Channel::Qwen;
+        settings.default_mic=Some("新设备".into());
+        settings.sanitize();
+        assert_eq!(settings.channel,Channel::WetypeOffline);
+        assert_eq!(settings.mic,"新设备");
+        settings.follow_channel=true;
+        settings.follow_mic=false;
+        settings.mic="单独选择".into();
+        settings.sanitize();
+        assert_eq!(settings.channel,Channel::Qwen);
+        assert_eq!(settings.mic,"单独选择");
     }
 }

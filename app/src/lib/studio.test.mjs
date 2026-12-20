@@ -2,6 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
 
+test("daily groups isolate files, short inputs and standalone sessions; visual merging preserves original lines", async () => {
+  const server = await createServer({server:{middlewareMode:true,hmr:false},optimizeDeps:{noDiscovery:true}});
+  try {
+    const { groupSessions, paragraphs } = await server.ssrLoadModule('/src/lib/studio.ts');
+    const start = new Date(2026,11,20,0,0,0).getTime();
+    const sessions = ['mic','both','input','file','file','mic'].map((source,index)=>({source,id:start+index,solo:index===5}));
+    sessions.push({id:start-1,source:'mic'});
+    assert.deepEqual(groupSessions(sessions).map(group=>group.length),[2,1,1,1,1,1]);
+    const rows = [{id:1,start:0,end:300,speaker:'mic',text:'甲'},{id:2,start:450,end:600,speaker:'mic',text:'乙'},{id:3,start:650,end:900,speaker:'system',text:'丙'}];
+    assert.deepEqual(paragraphs(rows,false).map(row=>row.text),['甲乙','丙']);
+    assert.equal(rows[0].text,'甲');
+    assert.deepEqual(paragraphs(rows,true),rows);
+  } finally { await server.close(); }
+});
+
 test("caption timeout follows settings and only new text restarts it", async context => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true } });
   try {

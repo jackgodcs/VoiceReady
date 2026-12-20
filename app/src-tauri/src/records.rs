@@ -2,9 +2,33 @@ use anyhow::{bail, ensure, Result};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Emitter};
 use tauri_plugin_dialog::DialogExt;
 use voicekey_core::util::{data_file, now_ms};
+
+static LAST_INPUT: std::sync::Mutex<Option<(i64,String)>> = std::sync::Mutex::new(None);
+
+pub fn latest() -> Value {
+    json!(*LAST_INPUT.lock().unwrap())
+}
+
+pub fn input(app: &AppHandle, text: &str) {
+    if text.trim().is_empty() || voicekey_platform::secure_input() { return; }
+    let id = now_ms() as i64;
+    *LAST_INPUT.lock().unwrap() = Some((id,text.to_owned()));
+    if app.state::<crate::AppState>().settings.read().unwrap().input_history {
+        let result = (|| -> Result<()> {
+            let mut db = open()?;
+            let transaction = db.transaction()?;
+            transaction.execute("INSERT INTO sessions(id,title,source) VALUES(?, '语音输入','input')",[id])?;
+            transaction.execute("INSERT INTO lines(session,start,finish,speaker,content) VALUES(?,0,0,'mic',?)",params![id,text])?;
+            transaction.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = result { let _ = app.emit_to("main","studio-error",format!("语音输入历史保存失败：{error}")); }
+    }
+    let _ = app.emit_to("main","input-result",());
+}
 
 pub fn directory() -> PathBuf {
     std::fs::read_to_string(data_file("records-path.txt")).ok().filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| data_file("Records"))
@@ -13,9 +37,13 @@ pub fn directory() -> PathBuf {
 pub fn open() -> Result<Connection> {
     let root = directory();
     std::fs::create_dir_all(&root)?;
-    let db = Connection::open(root.join("records.sqlite3"))?;
+    initialize(Connection::open(root.join("records.sqlite3"))?)
+}
+
+fn initialize(db: Connection) -> Result<Connection> {
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY,title TEXT NOT NULL,duration INTEGER DEFAULT 0,source TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS standalone(session INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY,session INTEGER REFERENCES sessions(id) ON DELETE CASCADE,start INTEGER,finish INTEGER,speaker TEXT,content TEXT);
         CREATE INDEX IF NOT EXISTS timeline ON lines(session,start);")?;
     Ok(db)
@@ -32,6 +60,8 @@ fn delete(db: &Connection, id: i64) -> Result<()> {
         if path.exists() { std::fs::remove_file(path)?; }
     }
     db.execute("DELETE FROM sessions WHERE id=?", [id])?;
+    let mut latest = LAST_INPUT.lock().unwrap();
+    if latest.as_ref().is_some_and(|entry| entry.0 == id) { *latest = None; }
     Ok(())
 }
 
@@ -110,8 +140,12 @@ fn handle(app: &AppHandle, action: &str, args: Value) -> Result<Value> {
     let db = open()?;
     match action {
         "list" => {
-            let mut statement = db.prepare("SELECT id,title,duration,source FROM sessions WHERE ?1='' OR instr(lower(title),lower(?1)) OR EXISTS(SELECT 1 FROM lines WHERE session=sessions.id AND instr(lower(content),lower(?1))) ORDER BY id DESC LIMIT 100 OFFSET ?2")?;
-            let rows = statement.query_map(params![text,args["offset"].as_u64().unwrap_or(0)], |row| Ok(json!({"id":row.get::<_,i64>(0)?,"title":row.get::<_,String>(1)?,"duration":row.get::<_,i64>(2)?,"source":row.get::<_,String>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut statement = db.prepare("SELECT id,title,duration,source,standalone.session IS NOT NULL,
+                CASE WHEN source='input' AND ?2 AND date(id/1000,'unixepoch','localtime')=date('now','localtime')
+                    THEN (SELECT content FROM lines WHERE session=sessions.id LIMIT 1) END
+                FROM sessions LEFT JOIN standalone ON standalone.session=sessions.id
+                WHERE ?1='' OR instr(lower(title),lower(?1)) OR EXISTS(SELECT 1 FROM lines WHERE session=sessions.id AND instr(lower(content),lower(?1))) ORDER BY id DESC")?;
+            let rows = statement.query_map(params![text,args["inputs"] == true], |row| Ok(json!({"id":row.get::<_,i64>(0)?,"title":row.get::<_,String>(1)?,"duration":row.get::<_,i64>(2)?,"source":row.get::<_,String>(3)?,"solo":row.get::<_,bool>(4)?,"text":row.get::<_,Option<String>>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
             return Ok(json!(rows));
         }
         "read" => {
@@ -128,12 +162,17 @@ fn handle(app: &AppHandle, action: &str, args: Value) -> Result<Value> {
             return Ok(json!({"audio":audio,"rows":lines(&db,id,200,args["offset"].as_i64().unwrap_or(0))?}));
         }
         "delete" => delete(&db,id)?,
+        "archive" => {
+            ensure!(id != crate::studio::current(),"请先结束转写");
+            if args["solo"] == true { db.execute("INSERT OR IGNORE INTO standalone SELECT id FROM sessions WHERE id=? AND source NOT IN ('input','file')",[id])?; }
+            else { db.execute("DELETE FROM standalone WHERE session=?",[id])?; }
+        }
         "rename" => { ensure!(!text.is_empty(), "标题不能为空"); db.execute("UPDATE sessions SET title=? WHERE id=?", params![text,id])?; }
         "edit" => { ensure!(!text.is_empty(), "段落内容不能为空"); db.execute("UPDATE lines SET content=? WHERE id=?", params![text,id])?; }
         "copy" | "export" => {
             let kind = if action == "copy" { "txt" } else { args["kind"].as_str().unwrap_or("txt") };
             ensure!(matches!(kind,"txt" | "md" | "srt" | "vtt" | "json"), "导出格式错误");
-            let contents = format_lines(lines(&db,id,-1,0)?,kind,args["times"] == true,args["speakers"] == true)?;
+            let contents = export_selection(&db,id,kind,&args)?;
             if action == "copy" { return Ok(json!(contents)); }
             if let Some(path) = app.dialog().file().set_file_name(format!("VoiceReady-{id}.{kind}")).add_filter(kind,&[kind]).blocking_save_file() {
                 std::fs::write(path.into_path()?, contents)?;
@@ -145,9 +184,83 @@ fn handle(app: &AppHandle, action: &str, args: Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
+fn export_selection(db: &Connection, id: i64, kind: &str, args: &Value) -> Result<String> {
+    let ids: Vec<i64> = if args["ids"].is_array() { serde_json::from_value(args["ids"].clone())? } else { vec![id] };
+    let selected: Option<std::collections::HashSet<i64>> = serde_json::from_value(args["lines"].clone())?;
+    let mut rows = Vec::new();
+    let mut offset = 0;
+    let mut output = String::new();
+    let times = args["times"] == true;
+    let speakers = args["speakers"] == true;
+    for session in &ids {
+        let mut part = lines(db,*session,-1,0)?;
+        if let Some(filter) = &selected { part.retain(|line| filter.contains(&line["id"].as_i64().unwrap_or_default())); }
+        if part.is_empty() { continue; }
+        let (title,duration): (String,i64) = db.query_row("SELECT title,duration FROM sessions WHERE id=?",[session],|row| Ok((row.get(0)?,row.get(1)?)))?;
+        if matches!(kind,"txt"|"md") {
+            if ids.len()>1 && args["titles"] != false { output.push_str(&format!("{}{}\n",if kind=="md" {"## "} else {""},title)); }
+            output.push_str(&format_lines(part,kind,times,speakers)?);
+        } else {
+            let mut end = offset + duration;
+            for line in &mut part {
+                if kind == "json" {
+                    if ids.len()>1 && args["titles"] != false { line["title"] = json!(title); }
+                } else {
+                    let start = offset + line["start"].as_i64().unwrap_or_default();
+                    let finish = (offset + line["end"].as_i64().unwrap_or_default()).max(start+20);
+                    line["start"] = json!(start); line["end"] = json!(finish);
+                    end = end.max(finish);
+                }
+            }
+            offset = end;
+            rows.extend(part);
+        }
+    }
+    ensure!(!rows.is_empty() || !output.is_empty(),"没有可导出的定稿内容");
+    if !rows.is_empty() { return format_lines(rows,kind,times,speakers); }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_history_survives_initialization_and_round_trip_archiving() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE sessions(id INTEGER PRIMARY KEY,title TEXT NOT NULL,duration INTEGER DEFAULT 0,source TEXT NOT NULL);
+            CREATE TABLE lines(id INTEGER PRIMARY KEY,session INTEGER REFERENCES sessions(id) ON DELETE CASCADE,start INTEGER,finish INTEGER,speaker TEXT,content TEXT);
+            INSERT INTO sessions VALUES(1,'旧会议',5000,'both');
+            INSERT INTO lines VALUES(2,1,100,900,'system','原始正文');")?;
+        let db = initialize(db)?;
+        db.execute("INSERT INTO standalone VALUES(1)", [])?;
+        let db = initialize(db)?;
+        assert_eq!(db.execute("DELETE FROM standalone WHERE session=1", [])?, 1);
+        assert_eq!(export_selection(&db,1,"txt",&json!({"times":true,"speakers":true}))?, "[00:00:00.100] 电脑声音：原始正文\n");
+        assert_eq!(lines(&db,1,200,0)?[0]["end"], 900);
+        Ok(())
+    }
+
+    #[test]
+    fn selection_keeps_order_and_offsets_subtitles() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE sessions(id,title,duration); CREATE TABLE lines(id,session,start,finish,speaker,content);
+            INSERT INTO sessions VALUES(1,'晨会',3000),(2,'评审',1000);
+            INSERT INTO lines VALUES(1,1,0,500,'mic','甲'),(2,1,600,800,'mic','乙'),(3,2,0,900,'system','丙');")?;
+        let args=json!({"ids":[1,2],"lines":[3,1]});
+        assert_eq!(export_selection(&db,1,"txt",&args)?,"晨会\n甲\n评审\n丙\n");
+        let subtitles=export_selection(&db,1,"vtt",&args)?;
+        assert_eq!(subtitles.matches("WEBVTT").count(),1);
+        assert!(subtitles.contains("00:00:03.000 --> 00:00:03.900"));
+        for kind in ["txt", "md", "srt", "vtt", "json"] {
+            let output = export_selection(&db,1,kind,&args)?;
+            assert!(!output.contains('乙'), "{kind} included an unselected line");
+            assert!(output.find('甲').unwrap() < output.find('丙').unwrap());
+            let single = export_selection(&db,2,kind,&json!({"ids":[2]}))?;
+            assert!(single.contains('丙') && !single.contains(['甲','乙']));
+        }
+        assert!(export_selection(&db,1,"txt",&json!({"lines":[]})).is_err());
+        Ok(())
+    }
     #[test]
     fn subtitle_timing_and_json_privacy() -> Result<()> {
         let rows = vec![json!({"start":3723004,"end":3724005,"speaker":"mic","text":"测试"})];

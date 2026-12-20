@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  onDestroy(()=>{void call('compare_stop')});
   import { app, save } from "../lib/store.svelte";
   import { call, CH, LOCAL, diffMark, esc, type Row } from "../lib/api";
   import ChIcon from "../lib/ChIcon.svelte";

@@ -12,10 +12,14 @@ use tokio::sync::mpsc;
 use voicekey_core::{audio::{level, Recorder}, util::{data_file, now_ms}, Engine};
 use voicekey_platform as platform;
 
+mod echo;
+
 static CURRENT: AtomicI64 = AtomicI64::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static DICTATING: AtomicBool = AtomicBool::new(false);
+static INPUT_PAGE: AtomicBool = AtomicBool::new(false);
+static INPUT_MIC: Mutex<Option<String>> = Mutex::new(None);
 static TARGET: Mutex<Option<platform::FrontApp>> = Mutex::new(None);
 static OUTPUT: Mutex<()> = Mutex::new(());
 static KEY_ERROR: Mutex<String> = Mutex::new(String::new());
@@ -24,7 +28,13 @@ const ACTIONS: [&str; 4] = ["transcribe", "suspend", "captions", "studio"];
 
 pub fn current() -> i64 { CURRENT.load(SeqCst) }
 pub fn active() -> bool { current() != 0 }
-pub fn dictating(value: bool) { DICTATING.store(value, SeqCst); }
+pub fn input_preview(app: &AppHandle) -> bool {
+    INPUT_PAGE.load(SeqCst) && app.get_webview_window("main").is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+pub fn dictating(value: bool, mic: Option<String>) {
+    *INPUT_MIC.lock().unwrap() = mic;
+    DICTATING.store(value, SeqCst);
+}
 
 pub fn shared_mic(name: &str, tx: mpsc::UnboundedSender<controller::Msg>) -> Option<(tauri::async_runtime::JoinHandle<()>, voicekey_core::Audio)> {
     let mut input = MIC.lock().unwrap().as_ref().filter(|(device,_)| device == name)?.1.subscribe();
@@ -72,22 +82,22 @@ pub fn setup(app: &AppHandle) {
 }
 
 fn focus_studio(action: &str, active: bool, locked: bool) -> bool {
-    matches!(action,"studio" | "import" | "confirm-exit") || (action == "transcribe" && !active && !locked)
+    matches!(action,"home" | "settings" | "history" | "studio" | "import" | "authorize" | "confirm-exit") || (action == "transcribe" && !active && !locked)
 }
 
 pub fn show<R: Runtime>(app: &AppHandle<R>, action: &str) {
-    if let Some(window) = app.get_webview_window("studio") {
+    if let Some(window) = app.get_webview_window("main") {
         if focus_studio(action, active(), TARGET.lock().unwrap().is_some()) {
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
         }
-        let _ = app.emit_to("studio","studio-action", action);
+        let _ = app.emit_to("main","studio-action", action);
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "studio", WebviewUrl::App("index.html".into()))
-        .initialization_script(format!("window.__VK_VIEW='studio';window.__action={};",json!(action)))
-        .title("VoiceReady · 转写工作台").inner_size(1080.0,740.0).min_inner_size(780.0,560.0).center().build();
+    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .initialization_script(format!("window.__action={};",json!(action)))
+        .visible(!matches!(action,"captions" | "suspend")).title("VoiceReady").inner_size(1120.0,780.0).min_inner_size(800.0,580.0).center().build();
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -108,7 +118,10 @@ struct Options {
     days: u32,
     separator: String,
     punctuation: bool,
-    consent: bool,
+    #[serde(default)]
+    mic: String,
+    #[serde(skip)]
+    playback: Option<echo::Playback>,
 }
 
 #[tauri::command]
@@ -118,9 +131,12 @@ pub async fn studio(app: AppHandle, action: String, args: Value) -> Result<Value
 
 async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
     match action {
+        "input-page" => INPUT_PAGE.store(args == true, SeqCst),
+        "access" | "request-access" | "grant" | "revoke" | "dismiss" => return crate::access::manage(action,args),
+        "latest" => return Ok(crate::records::latest()),
         "open" => show(&app,"studio"),
-        "settings" => crate::ui::show_settings(&app),
-        "status" => return Ok(json!({"id":current(),"paused":PAUSED.load(SeqCst),"keys":keys(),"keyError":KEY_ERROR.lock().unwrap().clone(),"folder":records::directory()})),
+        "settings" => show(&app,"settings"),
+        "status" => return Ok(json!({"id":current(),"paused":PAUSED.load(SeqCst),"inputPaused":app.state::<AppState>().hk.paused.load(SeqCst),"keys":keys(),"keyError":KEY_ERROR.lock().unwrap().clone(),"folder":records::directory()})),
         "keys" => {
             let value: Vec<String> = serde_json::from_value(args)?;
             if let Err(error) = register(&app,&value) {
@@ -184,10 +200,9 @@ async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
         "stop" => STOP.store(true,SeqCst),
         "exit" if !active() => app.exit(0),
         "start" => {
-            let options: Options = serde_json::from_value(args)?;
+            let mut options: Options = serde_json::from_value(args)?;
             ensure!((250..=3000).contains(&options.silence) && (5..=60).contains(&options.max_seconds) && (20..=300).contains(&options.max_chars),"请检查断句参数范围");
             ensure!(Channel::engines().contains(&options.channel) && crate::model_ready(options.channel),"所选识别引擎不可用，请先下载模型");
-            ensure!(options.consent || matches!(options.channel, Channel::Offline | Channel::WetypeOffline),"请选择离线渠道或确认向云端发送音频");
             let speakers = match options.source.as_str() {
                 "mic" => vec!["mic"],
                 "file" if std::path::Path::new(&options.file).is_file() => vec!["file"],
@@ -196,6 +211,14 @@ async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
                 _ => bail!("请选择有效的文件或当前平台支持的音频来源"),
             };
             if matches!(options.source.as_str(),"app" | "pair") { ensure!(options.pid > 4 && !options.process.is_empty(),"请先选择目标应用"); }
+            if speakers.contains(&"mic") { options.mic = voicekey_core::audio::resolve_microphone(&options.mic)?; }
+            #[cfg(windows)]
+            if matches!(options.source.as_str(),"system"|"both") && options.output.is_empty() { options.output=crate::loopback::default_output()?; }
+            ensure!(!active(),"已有转写任务");
+            if !crate::access::allowed(&app,&[options.channel]) {
+                show(&app,"authorize");
+                bail!("请先确认云端授权");
+            }
             let id = now_ms() as i64;
             ensure!(CURRENT.compare_exchange(0,id,SeqCst,SeqCst).is_ok(),"已有转写任务");
             STOP.store(false,SeqCst);
@@ -209,7 +232,7 @@ async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
             if let Err(error) = init() { CURRENT.store(0,SeqCst); return Err(error); }
             let target = *TARGET.lock().unwrap();
             if let Some(target) = target {
-                if app.get_webview_window("studio").is_some_and(|window| window.is_focused().unwrap_or(false)) {
+                if app.get_webview_window("main").is_some_and(|window| window.is_focused().unwrap_or(false)) {
                     target.activate();
                 }
             }
@@ -221,10 +244,11 @@ async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
-fn notice<R: Runtime>(app: &AppHandle<R>, text: impl ToString) { let _ = app.emit_to("studio","studio-error",text.to_string()); }
+fn notice<R: Runtime>(app: &AppHandle<R>, text: impl ToString) { let _ = app.emit_to("main","studio-error",text.to_string()); }
 
-async fn run(app: AppHandle, options: Options, speakers: Vec<&'static str>, id: i64) {
+async fn run(app: AppHandle, mut options: Options, speakers: Vec<&'static str>, id: i64) {
     let started = Instant::now();
+    if speakers.len() == 2 { options.playback = Some(Default::default()); }
     crate::ui::set_tray_active(&app,true);
     if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_tooltip(Some("VoiceReady · 转写中")); }
     let mut tasks = tokio::task::JoinSet::new();
@@ -244,17 +268,27 @@ async fn run(app: AppHandle, options: Options, speakers: Vec<&'static str>, id: 
     if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_tooltip(Some("VoiceReady")); }
     *TARGET.lock().unwrap() = None;
     PAUSED.store(false,SeqCst);
+    if !options.save_audio {
+        if let Ok(db) = records::open() {
+            let _ = db.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM lines WHERE session=?1)",[id]);
+        }
+    }
     CURRENT.store(0,SeqCst);
     crate::ui::set_tray_active(&app,DICTATING.load(SeqCst));
-    let _ = app.emit_to("studio","studio-done",id);
+    let _ = app.emit_to("main","studio-done",id);
 }
 
 fn label(speaker: &str) -> &'static str {
     match speaker { "mic" => "麦克风", "system" => "电脑声音", _ => "文件" }
 }
 
-fn muted(speaker: &str, policy: &str) -> bool {
-    PAUSED.load(SeqCst) || (speaker != "file" && DICTATING.load(SeqCst) && (policy == "all" || (speaker == "mic" && policy != "none")))
+fn muted(speaker: &str, options: &Options) -> bool {
+    PAUSED.load(SeqCst) || (speaker != "file" && DICTATING.load(SeqCst) && match options.privacy.as_str() {
+        "all" => true,
+        "none" => false,
+        "smart" => speaker == "mic" && INPUT_MIC.lock().unwrap().as_ref() == Some(&options.mic),
+        _ => speaker == "mic",
+    })
 }
 
 type Packet = Result<(Vec<i16>,u64)>;
@@ -267,7 +301,10 @@ fn produce<R: Runtime>(app: AppHandle<R>, options: Options, speaker: &'static st
     let mut dropped = false;
     let mut send = |frame: Vec<i16>| {
         if !running() { return false; }
-        if !muted(speaker,&options.privacy) {
+        if !muted(speaker,&options) {
+            if speaker == "system" {
+                if let Some(playback) = &options.playback { playback.push(&frame); }
+            }
             if sender.try_send(Ok((frame,0))).is_err() {
                 if !dropped { notice(&app,"处理速度不足，部分音频可能遗漏"); }
                 dropped = true;
@@ -276,19 +313,29 @@ fn produce<R: Runtime>(app: AppHandle<R>, options: Options, speaker: &'static st
         true
     };
     if speaker == "mic" {
-        let mic = app.state::<AppState>().settings.read().unwrap().mic.clone();
+        let mic = options.mic.clone();
         let (broadcast,_) = tokio::sync::broadcast::channel(100);
         let mut failures = 0;
         while running() || broadcast.receiver_count() > 0 {
             let opened = Recorder::start(Some(&mic), |_| {});
             if let Ok((_recorder,mut audio)) = opened {
+                let mut filter = options.playback.clone().map(echo::Filter::new).transpose()?;
                 *MIC.lock().unwrap() = Some((mic.clone(),broadcast.clone()));
                 let mut last = Instant::now();
                 while running() || broadcast.receiver_count() > 0 {
                     match audio.try_recv() {
-                        Ok(frame) => {
+                        Ok(mut frame) => {
                             if broadcast.receiver_count() > 0 { let _ = broadcast.send(frame.clone()); }
-                            send(frame);
+                            if running() && !muted(speaker,&options) {
+                                if let Some(processor) = &mut filter {
+                                    if let Err(error) = processor.process(&mut frame) {
+                                        notice(&app,format!("回声消除异常，已恢复原始麦克风输入：{error}"));
+                                        filter = None;
+                                        continue;
+                                    }
+                                }
+                                send(frame);
+                            }
                             last = Instant::now();
                             failures = 0;
                         }
@@ -355,7 +402,7 @@ impl<R: Runtime> Track<'_,R> {
             let partial = Box::new(move |text: &str| {
                 progress.store(text.chars().count() as u64,SeqCst);
                 complete.store(text.trim_end().ends_with(['。','！','？','!','?','.']),SeqCst);
-                let _ = app.emit_to("studio","studio-draft",json!({"session":id,"speaker":speaker,"start":start,"text":text}));
+                let _ = app.emit_to("main","studio-draft",json!({"session":id,"speaker":speaker,"start":start,"text":text}));
             });
             engine.run(audio,partial).await
         });
@@ -385,7 +432,7 @@ impl<R: Runtime> Track<'_,R> {
             result = tokio::time::timeout(Duration::from_secs(20),retry).await.unwrap_or_else(|_| Err(anyhow!("重试超时")));
         }
         let speaker = self.speaker;
-        let _ = self.app.emit_to("studio","studio-draft",json!({"session":self.id,"speaker":speaker,"start":start,"text":""}));
+        let _ = self.app.emit_to("main","studio-draft",json!({"session":self.id,"speaker":speaker,"start":start,"text":""}));
         let mut text = match result {
             Ok(text) => text.trim().to_owned(),
             Err(error) => {
@@ -397,7 +444,7 @@ impl<R: Runtime> Track<'_,R> {
         if self.options.punctuation && text.ends_with(|letter:char| ('\u{4e00}'..='\u{9fff}').contains(&letter)) { text.push('。'); }
         let db = records::open()?;
         db.execute("INSERT INTO lines(session,start,finish,speaker,content) VALUES(?,?,?,?,?)",rusqlite::params![self.id,start,end,speaker,text])?;
-        let _ = self.app.emit_to("studio","studio-line",json!({"session":self.id,"id":db.last_insert_rowid(),"speaker":speaker,"start":start,"end":end,"text":text}));
+        let _ = self.app.emit_to("main","studio-line",json!({"session":self.id,"id":db.last_insert_rowid(),"speaker":speaker,"start":start,"end":end,"text":text}));
         let _output = OUTPUT.lock().unwrap();
         let target = *TARGET.lock().unwrap();
         if let Some(target) = target.filter(|_| current() == self.id) {
@@ -446,7 +493,7 @@ async fn track<R: Runtime>(app: &AppHandle<R>, options: &Options, id: i64, speak
     loop {
         while let Some(result) = pending.try_join_next() { result??; }
         let stopping = STOP.load(SeqCst);
-        let paused = muted(speaker,&options.privacy);
+        let paused = muted(speaker,options);
         let packet = if paused || stopping { None } else {
             match tokio::time::timeout(Duration::from_millis(50),receiver.recv()).await {
                 Ok(Some(Ok(packet))) => Some(packet),
@@ -479,7 +526,7 @@ async fn track<R: Runtime>(app: &AppHandle<R>, options: &Options, id: i64, speak
                     elapsed = started.elapsed().as_millis() as u64;
                     if elapsed >= progress + 500 {
                         progress = elapsed;
-                        let _ = app.emit_to("studio","studio-level",json!({"speaker":speaker,"level":0,"elapsed":elapsed,"total":0}));
+                        let _ = app.emit_to("main","studio-level",json!({"session":id,"speaker":speaker,"level":0,"elapsed":elapsed,"total":0}));
                     }
                 }
             }
@@ -497,7 +544,7 @@ async fn track<R: Runtime>(app: &AppHandle<R>, options: &Options, id: i64, speak
         if elapsed >= progress + 100 {
             if elapsed/1000 != progress/1000 { db.execute("UPDATE sessions SET duration=max(duration,?) WHERE id=?",rusqlite::params![elapsed,id])?; }
             progress = elapsed;
-            let _ = app.emit_to("studio","studio-level",json!({"speaker":speaker,"level":volume,"elapsed":elapsed,"total":total}));
+            let _ = app.emit_to("main","studio-level",json!({"session":id,"speaker":speaker,"level":volume,"elapsed":elapsed,"total":total}));
         }
         samples.extend_from_slice(&frame);
         let mut voice = false;
@@ -545,6 +592,25 @@ mod tests {
 
     fn options() -> Options {
         serde_json::from_value(json!({"channel":"wetypeoffline","source":"file","output":"","pid":0,"process":"","file":"","title":"test","privacy":"mic","saveAudio":false,"silence":700,"maxSeconds":20,"maxChars":80,"days":0,"separator":"newline","punctuation":true,"consent":false})).unwrap()
+    }
+
+    #[test]
+    fn smart_pause_only_mutes_the_shared_microphone() {
+        let _fixture = FIXTURE.lock().unwrap();
+        let mut config = options();
+        config.privacy = "smart".into();
+        config.mic = "mic-a".into();
+        dictating(true, Some("mic-a".into()));
+        assert!(muted("mic", &config));
+        assert!(!muted("system", &config));
+        assert!(!muted("file", &config));
+        dictating(true, Some("mic-b".into()));
+        assert!(!muted("mic", &config));
+        config.privacy = "all".into();
+        assert!(muted("system", &config));
+        assert!(!muted("file", &config));
+        dictating(false, None);
+        assert!(!muted("mic", &config));
     }
 
     #[test]

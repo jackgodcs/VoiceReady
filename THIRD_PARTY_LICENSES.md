@@ -4,6 +4,7 @@
 
 | 范围 | 核对入口 | 发布前检查 |
 |---|---|---|
+| 桌面双路回声消除 | [aec3 0.5.0](https://crates.io/crates/aec3/0.5.0) | MIT 或 BSD-3-Clause，核对上游 WebRTC 声明并随包提供所需许可 |
 | VoiceKey 继承实现与素材 | [上游基线](https://github.com/anyshu/voicekey/tree/55a023969d5184af94d31608595e5ff8dc3813df) | 书面许可或独立替换记录 |
 | Rust、Tauri、SQLite、Opus、Symphonia、Earshot 等 | [锁文件](Cargo.lock)、[桌面依赖](app/src-tauri/Cargo.toml) | 实际启用特性、原生库、版权声明和源码提供要求 |
 | Svelte、Vite、Tauri 前端等 | [前端依赖](app/package-lock.json) | 区分构建工具与交付内容，保留随附声明 |

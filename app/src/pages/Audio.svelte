@@ -30,7 +30,7 @@
   });
 
   function pick(v: string) {
-    save({ mic: v });
+    if (v === "@default") save({followMic:true}); else save({ mic: v });
   }
 </script>
 
@@ -58,11 +58,12 @@
     {#if error}<div class="row err">{error}</div>{/if}
   {/if}
   <div class="row">
-    <div class="lbl">麦克风<small>设备断开时自动回落到系统默认</small></div>
-    <select class="sel" value={s.mic} onchange={(e) => pick(e.currentTarget.value)}>
+    <div class="lbl">麦克风<small>指定设备断开后请重新选择</small></div>
+    <select class="sel" value={s.followMic ? "@default" : s.mic} onchange={(e) => pick(e.currentTarget.value)}>
+      <option value="@default">跟随全局（{s.defaultMic || "系统默认"}）</option>
       <option value="">系统默认</option>
       {#each app.mics as m}<option value={m}>{m}</option>{/each}
-      {#if missing}<option value={s.mic}>已断开（暂用系统默认）</option>{/if}
+      {#if missing}<option value={s.mic}>已断开（请重新选择）</option>{/if}
     </select>
   </div>
   {#if s.inputSource === "mic"}

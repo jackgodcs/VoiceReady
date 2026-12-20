@@ -30,6 +30,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 symphonia = { version = "0.5", features = ["all"] }
 ogg = "0.9"
 earshot = "2"
+aec3 = "0.5"
 audiopus_sys = "0.2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
