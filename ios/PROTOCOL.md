@@ -2,23 +2,23 @@
 
 v2 相对 v1：新增待机方式（`config.standby`、`session.standby`）、结束原因 `pipClosed` / `bgDenied`、开始失败 `bgDenied`、`start.tapAt`。新增字段都可缺省，缺省按 v1 行为（会话按常开麦、配置按画中画）。
 
-键盘不能录音，录音和识别都在主 App；双方只靠 App Group `group.do.j3.voicekey` 通信。键盘必须开「允许完全访问」才能读写 App Group。类型定义在 `Shared/Protocol.swift`，键盘直接复用，不要另抄一份。
+键盘不能录音，录音和识别都在主 App；双方只靠 App Group `group.do.j3.voiceready` 通信。键盘必须开「允许完全访问」才能读写 App Group。类型定义在 `Shared/Protocol.swift`，键盘直接复用，不要另抄一份。
 
 ## 传输
 
-- 内容：App Group 下 `Library/Application Support/VoiceKey/*.json`，整文件原子写（`Bus.write`）。
+- 内容：App Group 下 `Library/Application Support/VoiceReady/*.json`，整文件原子写（`Bus.write`）。
 - 信号：Darwin 通知（`Bus.post` / `Bus.observe`），不带内容，收到后去读文件。通知会合并，只当「有变化」用，不要数次数。
 - 时间统一用 Unix 秒（Double）。
 
 | 通知 | 谁发 | 含义 |
 |---|---|---|
-| `do.j3.voicekey.cmd` | 键盘 | `cmd.json` 有新命令 |
-| `do.j3.voicekey.ping` | 键盘 | 问主 App 是否活着；主 App 收到后处理积压命令并重发 state |
-| `do.j3.voicekey.state` | 主 App | `state.json` 已更新 |
-| `do.j3.voicekey.config` | 双方 | `config.json` 已更新 |
-| `do.j3.voicekey.keyboard` | 键盘 | `keyboard.json` 已更新 |
-| `do.j3.voicekey.hotkey` | 主 App | 操作按钮 / 快捷指令「VoiceReady 说话」：正在显示且有完全访问的键盘开始或结束说话（同点麦克风）；忽略过期、未来及重复请求 |
-| `do.j3.voicekey.hotkey.ack` | 键盘 | 已响应 hotkey；主 App 0.8 秒内没收到同一请求的 ack 就提示「没有在用 VoiceReady 键盘」 |
+| `do.j3.voiceready.cmd` | 键盘 | `cmd.json` 有新命令 |
+| `do.j3.voiceready.ping` | 键盘 | 问主 App 是否活着；主 App 收到后处理积压命令并重发 state |
+| `do.j3.voiceready.state` | 主 App | `state.json` 已更新 |
+| `do.j3.voiceready.config` | 双方 | `config.json` 已更新 |
+| `do.j3.voiceready.keyboard` | 键盘 | `keyboard.json` 已更新 |
+| `do.j3.voiceready.hotkey` | 主 App | 操作按钮 / 快捷指令「VoiceReady 说话」：正在显示且有完全访问的键盘开始或结束说话（同点麦克风）；忽略过期、未来及重复请求 |
+| `do.j3.voiceready.hotkey.ack` | 键盘 | 已响应 hotkey；主 App 0.8 秒内没收到同一请求的 ack 就提示「没有在用 VoiceReady 键盘」 |
 
 | 文件 | 写入方 | 内容 |
 |---|---|---|
@@ -43,7 +43,7 @@ v2 相对 v1：新增待机方式（`config.standby`、`session.standby`）、�
 
 键盘空闲时每 5 秒发一次 `ping` 探活，主 App 被杀后麦克风及时变空心。麦克风实心 = 主 App 活着且 `micReady`，否则空心（点了拉起主 App）。
 
-拉起主 App：沿响应链找宿主 `UIApplication` 调 `openURL:options:completionHandler:`，URL 为 `voicekey://session?source=keyboard`（`VK.sessionURL`）。主 App 开好会话后提示用户点系统左上角「◀ 原 App」返回。**回来后不自动开始说**，要用户再点一次麦克风。
+拉起主 App：沿响应链找宿主 `UIApplication` 调 `openURL:options:completionHandler:`，URL 为 `voiceready://session?source=keyboard`（`VK.sessionURL`）。主 App 开好会话后提示用户点系统左上角「◀ 原 App」返回。**回来后不自动开始说**，要用户再点一次麦克风。
 
 `launch` 每次主 App 进程启动都会变；键盘发现它变了，说明主 App 重启过，手上的句子作废。
 
@@ -137,7 +137,7 @@ v2 相对 v1：新增待机方式（`config.standby`、`session.standby`）、�
 
 ## 调试
 
-`ios/build.sh <UDID>` 出包并安装。启动参数（`devicectl device process launch … do.j3.voicekey.ios -- <args>`）：
+`ios/build.sh <UDID>` 出包并安装。启动参数（`devicectl device process launch … do.j3.voiceready.ios -- <args>`）：
 
 - `-onboarded` 跳过引导；`-arm` 开会话；`-enable a,b,c` 只打开这些渠道；`-multi 0|1`；`-standby pip|mic` 待机方式
 - `-fakemic` 用内置录音（后接 3 秒静音循环）代替麦克风
@@ -149,4 +149,4 @@ v2 相对 v1：新增待机方式（`config.standby`、`session.standby`）、�
 
 键盘真机冒烟（手机须解锁，已添加 VoiceReady 键盘并开完全访问）：`xcodebuild test -project VoiceReadyIOS.xcodeproj -scheme VoiceReadyUITests -destination id=<UDID> -allowProvisioningUpdates`。用 `-fakemic` 在引导「试一试」和备忘录里点键盘，核对输入框文字与最近上屏一致、改字/移光标后停止改写、多渠道候选、会话到期提醒、无会话跳主 App（这些按 `-standby mic` 跑）。`PipStandbyUITests` 覆盖画中画：备忘录里后台开录 5 次、画中画看不见（窗口高度约为 0）、杀主 App、超过原闲置时长仍待命且无倒计时、手动结束、锁屏解锁、长待机（`TEST_RUNNER_VK_STANDBY_MIN=15`）。`-fakemic` 只替换音频数据，后台开麦流程是真的。会装上 Debug 包，测完用 `build.sh <UDID>` 换回 Release。
 
-引导真机测试（会改设置里的键盘与完全访问开关，默认跳过）：先 `xcrun devicectl device uninstall app --device <UDID> do.j3.voicekey.ios`，再 `TEST_RUNNER_VK_ONBOARDING=1 xcodebuild test … -only-testing:VoiceReadyUITests/OnboardingUITests/testGrantAll`（逐项授权，跑完键盘、完全访问、麦克风都已打开）或 `testSkipAll`（全不授权也能走完）。每个用例前都要重新卸载。
+引导真机测试（会改设置里的键盘与完全访问开关，默认跳过）：先 `xcrun devicectl device uninstall app --device <UDID> do.j3.voiceready.ios`，再 `TEST_RUNNER_VK_ONBOARDING=1 xcodebuild test … -only-testing:VoiceReadyUITests/OnboardingUITests/testGrantAll`（逐项授权，跑完键盘、完全访问、麦克风都已打开）或 `testSkipAll`（全不授权也能走完）。每个用例前都要重新卸载。

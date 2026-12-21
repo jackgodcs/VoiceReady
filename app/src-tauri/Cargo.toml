@@ -7,10 +7,10 @@ edition.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-voicekey-core = { path = "../../crates/core" }
-voicekey-platform = { path = "../../crates/platform" }
-voicekey-hanbao = { path = "../../crates/hanbao" }
-voicekey-wtlocal = { path = "../../crates/wtlocal" }
+voiceready-core = { path = "../../crates/core" }
+voiceready-platform = { path = "../../crates/platform" }
+voiceready-hanbao = { path = "../../crates/hanbao" }
+voiceready-wtlocal = { path = "../../crates/wtlocal" }
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
@@ -27,6 +27,7 @@ md-5 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile = "3"
 symphonia = { version = "0.5", features = ["all"] }
 ogg = "0.9"
 earshot = "2"

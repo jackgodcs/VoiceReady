@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
-use voicekey_platform::{self as pf, KeyEvent, KeyKind, Special};
+use voiceready_platform::{self as pf, KeyEvent, KeyKind, Special};
 
 const THRESHOLD: Duration = Duration::from_millis(300);
 const MOD_MASK: u8 = pf::CTRL | pf::ALT | pf::SHIFT | pf::META;

@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use voicekey_core::audio::FRAME;
+use voiceready_core::audio::FRAME;
 
 #[derive(Clone, Default)]
 pub(super) struct Playback(Arc<Mutex<VecDeque<(Instant, [i16; FRAME])>>>);
@@ -69,9 +69,9 @@ mod tests {
     #[test]
     #[ignore = "requires VOICEREADY_FIXTURE with wtoffline and speech.wav"]
     fn offline_speech_is_not_transcribed_twice() -> Result<()> {
-        use voicekey_core::Engine;
+        use voiceready_core::Engine;
         let root = std::path::PathBuf::from(std::env::var("VOICEREADY_FIXTURE")?);
-        let engine = voicekey_wtlocal::LocalEngine { dir: root.join("wtoffline") };
+        let engine = voiceready_wtlocal::LocalEngine { dir: root.join("wtoffline") };
         let mut audio = Vec::new();
         crate::media::decode(&root.join("speech.wav"), |frame, _| { audio.push(frame); true })?;
         for (enabled, local) in [(false, false), (true, false), (true, true)] {

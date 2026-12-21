@@ -8,15 +8,15 @@
 ios/build.sh [UDID]   # xcframework → xcodegen → archive → ios/build/VoiceReady.ipa，给 UDID 则安装
 ```
 
-启动参数（`devicectl device process launch ... do.j3.voicekey.ios -- <args>`）：`-selftest` 内置 wav 跑全部渠道；`-arm` 开后台会话；`-mictest` 录 9 秒；`-bgtest` 每 60 秒录 9 秒；`-nobt` 不走蓝牙 HFP；`-lazymic` 待命只播静音、开始时再开麦。
-日志：App Group `Library/Caches/log.txt`，`devicectl device copy from --domain-type appGroupDataContainer --domain-identifier group.do.j3.voicekey --source Library/Caches/log.txt`；iOS 17 设备 devicectl 不支持 App Group 容器，App 每 30 秒镜像一份到自己容器 `Library/Caches/log.txt`（`--domain-type appDataContainer --domain-identifier do.j3.voicekey.ios`）。
+启动参数（`devicectl device process launch ... do.j3.voiceready.ios -- <args>`）：`-selftest` 内置 wav 跑全部渠道；`-arm` 开后台会话；`-mictest` 录 9 秒；`-bgtest` 每 60 秒录 9 秒；`-nobt` 不走蓝牙 HFP；`-lazymic` 待命只播静音、开始时再开麦。
+日志：App Group `Library/Caches/log.txt`，`devicectl device copy from --domain-type appGroupDataContainer --domain-identifier group.do.j3.voiceready --source Library/Caches/log.txt`；iOS 17 设备 devicectl 不支持 App Group 容器，App 每 30 秒镜像一份到自己容器 `Library/Caches/log.txt`（`--domain-type appDataContainer --domain-identifier do.j3.voiceready.ios`）。
 
 ## 结构
 
-- `VoiceKeyCore/`：本地 Swift 包。`rust/` 独立 crate（自带 `[workspace]`）path 依赖 `crates/core`，打成 `VoiceKeyCoreFFI.xcframework`（C 接口见 `include/voicekey_ffi.h`），Swift 层 `RecognitionSession` 封装；推任意采样率 f32，重采样复用 core 的 `Framer`。
+- `VoiceReadyCore/`：本地 Swift 包。`rust/` 独立 crate（自带 `[workspace]`）path 依赖 `crates/core`，打成 `VoiceReadyCoreFFI.xcframework`（C 接口见 `include/voiceready_ffi.h`），Swift 层 `RecognitionSession` 封装；推任意采样率 f32，重采样复用 core 的 `Framer`。
 - `App/`：SwiftUI 主 App，`AVAudioSession(.playAndRecord, mixWithOthers)` + `AVAudioEngine` 输入 tap 常开保活，开始/停止只控制是否送入识别。
 - `Keyboard/`：键盘扩展，不链接 Rust。Darwin 通知 ping/pong/start/stop/text 做信号，文字经 App Group `msg.json` 传递；按与上次文本的公共前缀回删重打。
-- 无会话（ping 0.5s 无 pong）时沿响应链找宿主 `UIApplication` 调 `openURL:options:completionHandler:` 打开 `voicekey://arm`。
+- 无会话（ping 0.5s 无 pong）时沿响应链找宿主 `UIApplication` 调 `openURL:options:completionHandler:` 打开 `voiceready://arm`。
 
 ## 结果
 

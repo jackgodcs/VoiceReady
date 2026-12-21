@@ -12,5 +12,5 @@ codegen-units = 1
 strip = true
 
 # 离线推理在 debug 构建下也需要优化，否则开发联调时慢到不可用
-[profile.dev.package.voicekey-wtlocal]
+[profile.dev.package.voiceready-wtlocal]
 opt-level = 3

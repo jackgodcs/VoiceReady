@@ -39,7 +39,7 @@ struct VoiceReadyApp: App {
         }
     }
 
-    /// voicekey://session?source=keyboard：键盘拉起开会话，开好后提示用户点左上角返回
+    /// voiceready://session?source=keyboard：键盘拉起开会话，开好后提示用户点左上角返回
     private func open(_ url: URL) {
         Bus.log("openURL \(url)")
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems

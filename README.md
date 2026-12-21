@@ -121,7 +121,7 @@ npx tauri build                  # Windows：nsis / msi 安装包
 
 - Opus 由 `audiopus_sys` 从源码静态编译，相关环境变量见 `.cargo/config.toml`
 - 打包 DMG：`Scripts/dmg.sh out.dmg path/to/VoiceReady.app app/src-tauri/icons/icon.icns`
-- 命令行测试识别：`cargo run -p voicekey-core --bin vk-test -- doubao|wetype|qwen|baidu|sogou|iflytek file.wav`（WAV 需 16kHz 单声道）
+- 命令行测试识别：`cargo run -p voiceready-core --bin vk-test -- doubao|wetype|qwen|baidu|sogou|iflytek file.wav`（WAV 需 16kHz 单声道）
 
 ## 发布
 
@@ -148,7 +148,9 @@ git tag v1.0.1 && git push origin v1.0.1
 | `app/src` | Svelte 界面：设置、引导、声波浮层、候选框、渠道对比 |
 | `design/` | 交互原型与渠道图标 |
 
-音频以 16kHz 单声道、20ms 一帧采集。识别设备身份在本机运行时生成。为兼容旧版设置和离线模型，桌面版继续使用 `~/Library/Application Support/VoiceKey/`（Windows 为 `%APPDATA%\VoiceKey\`）作为数据目录。
+音频以 16kHz 单声道、20ms 一帧采集。识别设备身份在本机运行时生成。默认记录与录音目录为 Windows `%APPDATA%\VoiceReady\Records`、macOS `~/Library/Application Support/VoiceReady/Records`。
+
+升级前请退出旧版。新数据目录不存在时，桌面版首次启动会从同级旧目录 `VoiceKey` 复制设置、快捷键、识别设备信息、离线模型和默认记录（包括录音），不删除原件。请预留相应磁盘空间。自定义记录目录仍使用原位置。已有 `VoiceReady` 目录时不合并、不覆盖。云端上传需重新授权。应用标识已更换，系统权限和保存在 WebView 中的偏好可能需要重新设置。
 
 ## 声明
 

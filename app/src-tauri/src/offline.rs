@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::io::AsyncWriteExt;
-use voicekey_core::{util::data_dir, Audio, Engine, Partial};
+use voiceready_core::{util::data_dir, Audio, Engine, Partial};
 
 pub const SUPPORTED: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
@@ -286,5 +286,5 @@ pub fn engine() -> Option<Arc<dyn Engine>> {
 /// 子进程入口：返回 Some(退出码) 表示本进程是 worker
 pub fn worker_main() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
-    (args.len() >= 3 && args[1] == "--offline-worker").then(|| voicekey_hanbao::run_worker(&args[2], &dir().to_string_lossy()))
+    (args.len() >= 3 && args[1] == "--offline-worker").then(|| voiceready_hanbao::run_worker(&args[2], &dir().to_string_lossy()))
 }

@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
-use voicekey_core::util::data_file;
+use voiceready_core::util::data_file;
 
 #[derive(Default)]
 struct Access {
@@ -33,7 +33,7 @@ static ACCESS: LazyLock<Mutex<Access>> = LazyLock::new(|| {
 
 pub fn resolve_input(settings: &mut Settings) -> Result<()> {
     if settings.input_source == "mic" {
-        settings.mic = voicekey_core::audio::resolve_microphone(&settings.mic)?;
+        settings.mic = voiceready_core::audio::resolve_microphone(&settings.mic)?;
     }
     #[cfg(windows)]
     if settings.input_source == "system" && settings.playback.is_empty() {

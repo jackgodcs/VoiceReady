@@ -1,6 +1,6 @@
 build/
-VoiceKeyCore/rust/target/
-VoiceKeyCore/VoiceKeyCoreFFI.xcframework/
+VoiceReadyCore/rust/target/
+VoiceReadyCore/VoiceReadyCoreFFI.xcframework/
 Pinyin/.cache/
 Pinyin/RimeFFI.xcframework/
 Pinyin/Sources/Pinyin/RimeData/

@@ -3,7 +3,7 @@
   "productName": "VoiceReady",
   "mainBinaryName": "VoiceReady",
   "version": "1.0.0",
-  "identifier": "do.j3.voicekey",
+  "identifier": "do.j3.voiceready",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

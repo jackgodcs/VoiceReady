@@ -1,5 +1,5 @@
 import AVFoundation
-import VoiceKeyCore
+import VoiceReadyCore
 
 /// 渠道测试：用内置录音按实时速度跑一遍，不依赖麦克风
 final class ChannelTest: ObservableObject {

@@ -2,7 +2,7 @@ import Foundation
 
 /// 进程间传输：Darwin 通知只做信号，内容走 App Group 文件（协议见 ios/PROTOCOL.md）
 enum Bus {
-    static let defaultGroup = "group.do.j3.voicekey"
+    static let defaultGroup = "group.do.j3.voiceready"
 
     /// 实际使用的 App Group。自签/重签工具常把组名改写（如加队伍 ID 后缀），
     /// 因此先试默认组名，打不开再从包内描述文件里找能打开的组；App 与键盘按同一规则选，结果一致。
@@ -16,13 +16,13 @@ enum Bus {
         }
     }()
 
-    /// 默认组能打开就用；否则候选去重后按（以默认组开头 > 含 voicekey > 字典序）取第一个能打开的，都不行回到默认组
+    /// 默认组能打开就用；否则候选去重后按（以默认组开头 > 含 voiceready > 字典序）取第一个能打开的，都不行回到默认组
     static func resolveGroup(canOpen: (String) -> Bool, candidates: () -> [String]) -> String {
         if canOpen(defaultGroup) { return defaultGroup }
         var seen = Set<String>()
         let unique = candidates().filter { seen.insert($0).inserted }
         func rank(_ g: String) -> Int {
-            g.hasPrefix(defaultGroup) ? 0 : g.lowercased().contains("voicekey") ? 1 : 2
+            g.hasPrefix(defaultGroup) ? 0 : g.lowercased().contains("voiceready") ? 1 : 2
         }
         let sorted = unique.sorted { (rank($0), $0) < (rank($1), $1) }
         return sorted.first(where: canOpen) ?? defaultGroup
@@ -43,7 +43,7 @@ enum Bus {
     /// 协议文件目录
     static let root: URL? = {
         guard let c = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        let u = c.appendingPathComponent("Library/Application Support/VoiceKey", isDirectory: true)
+        let u = c.appendingPathComponent("Library/Application Support/VoiceReady", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }()

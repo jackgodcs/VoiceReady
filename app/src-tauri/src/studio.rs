@@ -9,8 +9,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuild
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tokio::sync::mpsc;
-use voicekey_core::{audio::{level, Recorder}, util::{data_file, now_ms}, Engine};
-use voicekey_platform as platform;
+use voiceready_core::{audio::{level, Recorder}, util::{data_file, now_ms}, Engine};
+use voiceready_platform as platform;
 
 mod echo;
 
@@ -36,7 +36,7 @@ pub fn dictating(value: bool, mic: Option<String>) {
     DICTATING.store(value, SeqCst);
 }
 
-pub fn shared_mic(name: &str, tx: mpsc::UnboundedSender<controller::Msg>) -> Option<(tauri::async_runtime::JoinHandle<()>, voicekey_core::Audio)> {
+pub fn shared_mic(name: &str, tx: mpsc::UnboundedSender<controller::Msg>) -> Option<(tauri::async_runtime::JoinHandle<()>, voiceready_core::Audio)> {
     let mut input = MIC.lock().unwrap().as_ref().filter(|(device,_)| device == name)?.1.subscribe();
     let (sender,audio) = mpsc::unbounded_channel();
     let task = tauri::async_runtime::spawn(async move {
@@ -211,7 +211,7 @@ async fn handle(app: AppHandle, action: &str, args: Value) -> Result<Value> {
                 _ => bail!("请选择有效的文件或当前平台支持的音频来源"),
             };
             if matches!(options.source.as_str(),"app" | "pair") { ensure!(options.pid > 4 && !options.process.is_empty(),"请先选择目标应用"); }
-            if speakers.contains(&"mic") { options.mic = voicekey_core::audio::resolve_microphone(&options.mic)?; }
+            if speakers.contains(&"mic") { options.mic = voiceready_core::audio::resolve_microphone(&options.mic)?; }
             #[cfg(windows)]
             if matches!(options.source.as_str(),"system"|"both") && options.output.is_empty() { options.output=crate::loopback::default_output()?; }
             ensure!(!active(),"已有转写任务");
@@ -638,7 +638,7 @@ mod tests {
         STOP.store(false,SeqCst);
         let root = std::path::PathBuf::from(std::env::var("VOICEREADY_FIXTURE")?);
         ensure!(root.join("speech.wav").is_file() && root.join("wtoffline").is_dir(),"测试文件缺失");
-        voicekey_core::util::set_data_dir(root.clone());
+        voiceready_core::util::set_data_dir(root.clone());
         let app = tauri::test::mock_app();
         let (tx,_rx) = mpsc::unbounded_channel();
         app.manage(AppState { settings:Default::default(),hk:Default::default(),tx,qwen:Default::default() });
@@ -663,7 +663,7 @@ mod tests {
     fn live_process_commits_before_playback_ends() -> Result<()> {
         let _fixture = FIXTURE.lock().unwrap();
         let root = std::path::PathBuf::from(std::env::var("VOICEREADY_FIXTURE")?);
-        voicekey_core::util::set_data_dir(root.clone());
+        voiceready_core::util::set_data_dir(root.clone());
         let app = tauri::test::mock_app();
         let (tx,_rx) = mpsc::unbounded_channel();
         app.manage(AppState { settings:Default::default(),hk:Default::default(),tx,qwen:Default::default() });

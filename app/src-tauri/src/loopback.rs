@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
-use voicekey_core::audio::Framer;
+use voiceready_core::audio::Framer;
 use wasapi::{AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};

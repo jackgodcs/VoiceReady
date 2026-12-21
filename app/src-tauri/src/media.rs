@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{BufWriter, ErrorKind};
 use std::path::Path;
 use symphonia::core::{audio::SampleBuffer, codecs::{CODEC_TYPE_NULL, CODEC_TYPE_OPUS}, errors::Error, io::MediaSourceStream, probe::Hint};
-use voicekey_core::{audio::Framer, opus::{Opus, AUDIO}};
+use voiceready_core::{audio::Framer, opus::{Opus, AUDIO}};
 
 pub struct Recording {
     encoder: Opus,
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn opus_recording_preserves_silent_gaps() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("voice-ready-{}.opus", voicekey_core::util::now_ms()));
+        let path = std::env::temp_dir().join(format!("voice-ready-{}.opus", voiceready_core::util::now_ms()));
         let mut recording = Recording::new(&path)?;
         recording.push(&[1000; 320], 0)?;
         recording.push(&[1000; 320], 1000)?;

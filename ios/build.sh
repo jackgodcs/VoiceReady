@@ -3,7 +3,7 @@
 # 不签名包：ios/build.sh --unsigned  → ios/build/VoiceReady-unsigned.ipa（供自行重签，不安装）
 set -euo pipefail
 cd "$(dirname "$0")"
-VoiceKeyCore/build-xcframework.sh
+bash VoiceReadyCore/build-xcframework.sh
 Pinyin/build-xcframework.sh
 Pinyin/build-data.sh
 xcodegen generate --quiet

@@ -1,6 +1,6 @@
 name: VoiceReadyIOS
 options:
-  bundleIdPrefix: do.j3.voicekey
+  bundleIdPrefix: do.j3.voiceready
   deploymentTarget:
     iOS: "17.0"
 settings:
@@ -13,8 +13,8 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: YES
 packages:
-  VoiceKeyCore:
-    path: VoiceKeyCore
+  VoiceReadyCore:
+    path: VoiceReadyCore
   Pinyin:
     path: Pinyin
 targets:
@@ -24,11 +24,11 @@ targets:
     sources: [App, Shared, Resources]
     dependencies:
       - target: Keyboard
-      - package: VoiceKeyCore
+      - package: VoiceReadyCore
     entitlements:
       path: App/App.entitlements
       properties:
-        com.apple.security.application-groups: [group.do.j3.voicekey]
+        com.apple.security.application-groups: [group.do.j3.voiceready]
     info:
       path: App/Info.plist
       properties:
@@ -40,10 +40,10 @@ targets:
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: 在键盘上点麦克风说话时，由 VoiceReady 收音并识别为文字。
         CFBundleURLTypes:
-          - CFBundleURLSchemes: [voicekey]
+          - CFBundleURLSchemes: [voiceready]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voicekey.ios
+        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voiceready.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
   Keyboard:
@@ -55,7 +55,7 @@ targets:
     entitlements:
       path: Keyboard/Keyboard.entitlements
       properties:
-        com.apple.security.application-groups: [group.do.j3.voicekey]
+        com.apple.security.application-groups: [group.do.j3.voiceready]
     info:
       path: Keyboard/Info.plist
       properties:
@@ -72,7 +72,7 @@ targets:
             PrefersRightToLeft: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voicekey.ios.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voiceready.ios.keyboard
         TARGETED_DEVICE_FAMILY: "1"
   VoiceReadyTests:
     type: bundle.unit-test
@@ -80,7 +80,7 @@ targets:
     sources: [Tests, Shared, Keyboard/LiveTyper.swift, Keyboard/Dictation.swift, Keyboard/EditGestures.swift, Keyboard/KeyboardUI.swift, Keyboard/TypingViews.swift, App/Intents.swift]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voicekey.ios.tests
+        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voiceready.ios.tests
   VoiceReadyUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -89,7 +89,7 @@ targets:
       - target: VoiceReady
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voicekey.ios.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: do.j3.voiceready.ios.uitests
         TEST_TARGET_NAME: VoiceReady
 schemes:
   VoiceReady:

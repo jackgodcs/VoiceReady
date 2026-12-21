@@ -2,8 +2,8 @@
 //! wtl <模型目录> --live a.wav         按实时节奏推流，打印中间结果
 //! wtl --unpack pack.apk <模型目录>    解包官方语音包
 use std::time::Instant;
-use voicekey_core::Engine;
-use voicekey_wtlocal::{load, pack, LocalEngine, Stream};
+use voiceready_core::Engine;
+use voiceready_wtlocal::{load, pack, LocalEngine, Stream};
 
 #[tokio::main]
 async fn main() {

@@ -1,6 +1,6 @@
 //! vk-test doubao|wetype|qwen|baidu|sogou|iflytek file.wav
 use std::time::Instant;
-use voicekey_core::{audio, BaiduEngine, DoubaoEngine, Engine, IflyEngine, QwenEngine, SogouEngine, WeTypeEngine};
+use voiceready_core::{audio, BaiduEngine, DoubaoEngine, Engine, IflyEngine, QwenEngine, SogouEngine, WeTypeEngine};
 
 #[tokio::main]
 async fn main() {

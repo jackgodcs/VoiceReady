@@ -8,9 +8,13 @@ pub fn set_data_dir(dir: PathBuf) {
     let _ = DATA_DIR.set(dir);
 }
 
-/// macOS: ~/Library/Application Support/VoiceKey；Windows: %APPDATA%\VoiceKey
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("VoiceReady")
+}
+
+/// macOS: ~/Library/Application Support/VoiceReady；Windows: %APPDATA%\VoiceReady
 pub fn data_dir() -> PathBuf {
-    let d = DATA_DIR.get().cloned().unwrap_or_else(|| dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("VoiceKey"));
+    let d = DATA_DIR.get().cloned().unwrap_or_else(default_data_dir);
     let _ = std::fs::create_dir_all(&d);
     d
 }

@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tauri::async_runtime::JoinHandle;
-use voicekey_core::audio::Recorder;
-use voicekey_core::{BaiduEngine, DoubaoEngine, Engine, IflyEngine, QwenEngine, SogouEngine, WeTypeEngine};
-use voicekey_platform::{self as pf, Special, Typer};
+use voiceready_core::audio::Recorder;
+use voiceready_core::{BaiduEngine, DoubaoEngine, Engine, IflyEngine, QwenEngine, SogouEngine, WeTypeEngine};
+use voiceready_platform::{self as pf, Special, Typer};
 
 pub enum Msg {
     Hot(HotEvent),
@@ -350,7 +350,7 @@ impl Ctl {
         }
     }
 
-    fn start_recorder(&mut self, compare: bool, channels: &[Channel], mut settings: Settings) -> Option<voicekey_core::Audio> {
+    fn start_recorder(&mut self, compare: bool, channels: &[Channel], mut settings: Settings) -> Option<voiceready_core::Audio> {
         if let Err(error) = crate::access::resolve_input(&mut settings) {
             ui::hud_error(&self.app,&error.to_string());
             return None;
@@ -384,7 +384,7 @@ impl Ctl {
                 let process = (settings.input_source == "app").then_some((settings.input_pid, settings.input_process.as_str()));
                 let result = crate::loopback::capture(&settings.playback, process, |frame| {
                     *silent.lock().unwrap() = Instant::now();
-                    let _ = tx.send(Msg::Level(voicekey_core::audio::level(&frame)));
+                    let _ = tx.send(Msg::Level(voiceready_core::audio::level(&frame)));
                     sender.send(frame).is_ok()
                 }, || running.load(Ordering::Relaxed));
                 if let Err(error) = result { let _ = tx.send(Msg::CaptureError(generation, error.to_string())); }
@@ -443,7 +443,7 @@ impl Ctl {
         ui::set_tray_active(&self.app, false);
     }
 
-    fn spawn_engine(&mut self, ch: Channel, seg: usize, audio: voicekey_core::Audio) {
+    fn spawn_engine(&mut self, ch: Channel, seg: usize, audio: voiceready_core::Audio) {
         let Some(engine) = self.engines.get(&ch).cloned() else { return };
         let (gen, tx) = (self.gen, self.tx.clone());
         self.tasks.push(tauri::async_runtime::spawn(async move {
@@ -569,7 +569,7 @@ impl Ctl {
         self.emit_rows();
     }
 
-    fn fan_out(&mut self, mut audio: voicekey_core::Audio, targets: Vec<(Channel, usize)>) {
+    fn fan_out(&mut self, mut audio: voiceready_core::Audio, targets: Vec<(Channel, usize)>) {
         let mut senders = Vec::new();
         for (ch, seg) in targets {
             let (t, r) = mpsc::unbounded_channel();

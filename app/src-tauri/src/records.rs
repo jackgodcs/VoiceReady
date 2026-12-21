@@ -1,10 +1,10 @@
 use anyhow::{bail, ensure, Result};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, Emitter};
 use tauri_plugin_dialog::DialogExt;
-use voicekey_core::util::{data_file, now_ms};
+use voiceready_core::util::{data_file, now_ms};
 
 static LAST_INPUT: std::sync::Mutex<Option<(i64,String)>> = std::sync::Mutex::new(None);
 
@@ -13,7 +13,7 @@ pub fn latest() -> Value {
 }
 
 pub fn input(app: &AppHandle, text: &str) {
-    if text.trim().is_empty() || voicekey_platform::secure_input() { return; }
+    if text.trim().is_empty() || voiceready_platform::secure_input() { return; }
     let id = now_ms() as i64;
     *LAST_INPUT.lock().unwrap() = Some((id,text.to_owned()));
     if app.state::<crate::AppState>().settings.read().unwrap().input_history {
@@ -28,6 +28,44 @@ pub fn input(app: &AppHandle, text: &str) {
         if let Err(error) = result { let _ = app.emit_to("main","studio-error",format!("语音输入历史保存失败：{error}")); }
     }
     let _ = app.emit_to("main","input-result",());
+}
+
+pub fn migrate(destination: &Path) -> Result<()> {
+    let legacy = destination.with_file_name("VoiceKey");
+    if destination.try_exists()? || !legacy.try_exists()? { return Ok(()); }
+    ensure!(std::fs::symlink_metadata(&legacy)?.is_dir(), "旧数据路径不是普通目录");
+    let staging = tempfile::Builder::new().prefix(".voiceready-").tempdir_in(destination.parent().unwrap())?;
+    for name in ["settings.json", "studio-keys.json", "records-path.txt", "Records", "offline", "wtoffline", "doubao.json", "baidu.json", "qwen.json", "sogou.json", "wetype.json"] {
+        let source = legacy.join(name);
+        if source.try_exists()? { copy_data(&source, &staging.path().join(name))?; }
+    }
+    let pointer = staging.path().join("records-path.txt");
+    if pointer.is_file() && Path::new(std::fs::read_to_string(&pointer)?.trim()) == legacy.join("Records") {
+        std::fs::remove_file(pointer)?;
+    }
+    if !destination.try_exists()? { std::fs::rename(staging.path(), destination)?; }
+    Ok(())
+}
+
+fn copy_data(source: &Path, target: &Path) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(source)?;
+    if metadata.is_dir() {
+        std::fs::create_dir(target)?;
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            copy_data(&entry.path(), &target.join(entry.file_name()))?;
+        }
+    } else if metadata.is_file() {
+        match source.file_name().and_then(|name| name.to_str()) {
+            Some("records.sqlite3") => {
+                let db = Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                db.execute("VACUUM INTO ?", [target.to_string_lossy().as_ref()])?;
+            }
+            Some("records.sqlite3-wal" | "records.sqlite3-shm" | "records.sqlite3-journal") => {}
+            _ => { std::fs::copy(source, target)?; }
+        }
+    }
+    Ok(())
 }
 
 pub fn directory() -> PathBuf {
@@ -224,6 +262,48 @@ fn export_selection(db: &Connection, id: i64, kind: &str, args: &Value) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn migration_preserves_wal_recordings_and_custom_paths_without_overwriting() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let old = root.path().join("VoiceKey");
+        let new = root.path().join("VoiceReady");
+        std::fs::create_dir_all(old.join("Records"))?;
+        std::fs::write(old.join("records-path.txt"), "custom-folder")?;
+        std::fs::write(old.join("Records/1-mic.opus"), b"audio")?;
+        std::fs::write(old.join("settings.json"), "{}")?;
+        let db = initialize(Connection::open(old.join("Records/records.sqlite3"))?)?;
+        db.execute("INSERT INTO sessions(id,title,source) VALUES(1,'旧会议','mic')", [])?;
+        migrate(&new)?;
+        assert_eq!(std::fs::read_to_string(new.join("records-path.txt"))?, "custom-folder");
+        assert_eq!(std::fs::read(new.join("Records/1-mic.opus"))?, b"audio");
+        let copy = Connection::open(new.join("Records/records.sqlite3"))?;
+        assert_eq!(copy.query_row("SELECT title FROM sessions", [], |row| row.get::<_,String>(0))?, "旧会议");
+        std::fs::write(new.join("settings.json"), "new")?;
+        migrate(&new)?;
+        assert_eq!(std::fs::read_to_string(new.join("settings.json"))?, "new");
+        assert_eq!(std::fs::read_to_string(old.join("settings.json"))?, "{}");
+        Ok(())
+    }
+
+    #[test]
+    fn default_records_pointer_moves_and_failed_copy_can_retry() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let old = root.path().join("VoiceKey");
+        let new = root.path().join("VoiceReady");
+        migrate(&new)?;
+        assert!(!new.exists());
+        std::fs::create_dir_all(old.join("Records"))?;
+        std::fs::write(old.join("records-path.txt"), old.join("Records").to_string_lossy().as_bytes())?;
+        std::fs::write(old.join("Records/records.sqlite3"), b"invalid database")?;
+        assert!(migrate(&new).is_err());
+        assert!(!new.exists());
+        std::fs::remove_file(old.join("Records/records.sqlite3"))?;
+        migrate(&new)?;
+        assert!(new.join("Records").is_dir());
+        assert!(!new.join("records-path.txt").exists());
+        Ok(())
+    }
+
     #[test]
     fn legacy_history_survives_initialization_and_round_trip_archiving() -> Result<()> {
         let db = Connection::open_in_memory()?;

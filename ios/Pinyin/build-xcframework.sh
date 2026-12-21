@@ -56,7 +56,7 @@ build() {
 build ios iphoneos arm64
 build sim iphonesimulator "arm64;x86_64"
 
-# 头文件放进 RimeFFI/ 子目录，免得和 VoiceKeyCoreFFI 的 include/module.modulemap 撞名
+# 头文件放进 RimeFFI/ 子目录，免得和 VoiceReadyCoreFFI 的 include/module.modulemap 撞名
 HDR=$CACHE/include
 rm -rf "$HDR" && mkdir -p "$HDR/RimeFFI"
 cp "$SRC/src/rime_api.h" "$HDR/RimeFFI/"

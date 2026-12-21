@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use voicekey_core::util::data_file;
+use voiceready_core::util::data_file;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -58,11 +58,11 @@ pub struct Shortcut {
 
 impl Shortcut {
     pub fn is_modifier(&self) -> bool {
-        voicekey_platform::modifier(self.code).is_some()
+        voiceready_platform::modifier(self.code).is_some()
     }
 
     pub fn title(&self) -> String {
-        voicekey_platform::mods_prefix(self.mods) + &self.name
+        voiceready_platform::mods_prefix(self.mods) + &self.name
     }
 }
 
@@ -151,8 +151,8 @@ impl Settings {
         if !Channel::available().contains(&self.channel) {
             self.channel = Channel::Doubao;
         }
-        if !voicekey_platform::hold_keys().iter().any(|k| k.id == self.hold_key) {
-            self.hold_key = voicekey_platform::hold_keys()[0].id.into();
+        if !voiceready_platform::hold_keys().iter().any(|k| k.id == self.hold_key) {
+            self.hold_key = voiceready_platform::hold_keys()[0].id.into();
         }
         self.silence = self.silence.clamp(1.0, 5.0);
         let engines = Channel::engines();
@@ -164,11 +164,11 @@ impl Settings {
     }
 
     pub fn hold_code(&self) -> u32 {
-        voicekey_platform::hold_keys().iter().find(|k| k.id == self.hold_key).map_or(0, |k| k.code)
+        voiceready_platform::hold_keys().iter().find(|k| k.id == self.hold_key).map_or(0, |k| k.code)
     }
 
     pub fn hold_name(&self) -> &'static str {
-        voicekey_platform::hold_keys().iter().find(|k| k.id == self.hold_key).map_or("", |k| k.name)
+        voiceready_platform::hold_keys().iter().find(|k| k.id == self.hold_key).map_or("", |k| k.name)
     }
 }
 

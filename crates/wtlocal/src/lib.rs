@@ -13,7 +13,7 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use voicekey_core::{Audio, Engine, Partial};
+use voiceready_core::{Audio, Engine, Partial};
 
 /// 中间结果最小间隔（特征帧，10ms/帧）；另外间隔不少于上次计算耗时的 3 倍，慢机器上自动降频
 const PARTIAL_EVERY: usize = 30;

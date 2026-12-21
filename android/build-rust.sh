@@ -1,5 +1,5 @@
 #!/bin/bash
-# crates/core + wtlocal → app/src/main/jniLibs/arm64-v8a/libvoicekey.so
+# crates/core + wtlocal → app/src/main/jniLibs/arm64-v8a/libvoiceready.so
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}

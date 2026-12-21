@@ -147,7 +147,7 @@ pub fn hud_hide<R: Runtime>(app: &AppHandle<R>, delay_ms: u64) {
     });
 }
 
-fn caret_in_space<R: Runtime>(app: &AppHandle<R>, r: voicekey_platform::Rect) -> Option<((f64, f64, f64, f64), Area)> {
+fn caret_in_space<R: Runtime>(app: &AppHandle<R>, r: voiceready_platform::Rect) -> Option<((f64, f64, f64, f64), Area)> {
     let mons = app.available_monitors().ok()?;
     mons.iter().find_map(|m| {
         let s = m.scale_factor();
@@ -176,7 +176,7 @@ fn place_pick<R: Runtime>(w: &WebviewWindow<R>, a: &Anchor) {
     set_pos(w, x, y);
 }
 
-pub fn pick_show<R: Runtime>(app: &AppHandle<R>, caret: Option<voicekey_platform::Rect>, rows: usize, focus: bool) {
+pub fn pick_show<R: Runtime>(app: &AppHandle<R>, caret: Option<voiceready_platform::Rect>, rows: usize, focus: bool) {
     let Some(w) = app.get_webview_window("pick") else { return };
     let (caret, area) = match caret.and_then(|r| caret_in_space(app, r)) {
         Some((c, a)) => (Some(c), a),

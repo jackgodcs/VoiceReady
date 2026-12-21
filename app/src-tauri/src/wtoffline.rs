@@ -1,4 +1,4 @@
-//! 微信离线：从微信输入法资源 CDN 下载官方语音包并解包，推理由 voicekey-wtlocal 完成（全平台）
+//! 微信离线：从微信输入法资源 CDN 下载官方语音包并解包，推理由 voiceready-wtlocal 完成（全平台）
 use anyhow::{bail, Result};
 use futures_util::StreamExt;
 use md5::{Digest, Md5};
@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::io::AsyncWriteExt;
-use voicekey_core::{util::data_dir, Engine};
-use voicekey_wtlocal::{pack, LocalEngine};
+use voiceready_core::{util::data_dir, Engine};
+use voiceready_wtlocal::{pack, LocalEngine};
 
 pub fn dir() -> PathBuf {
     data_dir().join("wtoffline")

@@ -1,5 +1,5 @@
 [package]
-name = "voicekey-core"
+name = "voiceready-core"
 version.workspace = true
 edition.workspace = true
 

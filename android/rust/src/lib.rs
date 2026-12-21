@@ -1,14 +1,14 @@
-//! crates/core 的 JNI 接口，对应 Kotlin 的 j3.voicekey.Native
+//! crates/core 的 JNI 接口，对应 Kotlin 的 j3.voiceready.Native
 use jni::objects::{GlobalRef, JClass, JFloatArray, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use tokio::sync::mpsc;
-use voicekey_core::audio::Framer;
-use voicekey_core::util::data_dir;
-use voicekey_core::*;
-use voicekey_wtlocal::{pack, LocalEngine};
+use voiceready_core::audio::Framer;
+use voiceready_core::util::data_dir;
+use voiceready_core::*;
+use voiceready_wtlocal::{pack, LocalEngine};
 
 const PARTIAL: i32 = 0;
 const FINAL: i32 = 1;
@@ -66,7 +66,7 @@ impl Sink {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_init(mut env: JNIEnv, _: JClass, dir: JString) {
+pub extern "system" fn Java_j3_voiceready_Native_init(mut env: JNIEnv, _: JClass, dir: JString) {
     if let Ok(vm) = env.get_java_vm() {
         let _ = VM.set(vm);
     }
@@ -76,7 +76,7 @@ pub extern "system" fn Java_j3_voicekey_Native_init(mut env: JNIEnv, _: JClass, 
 }
 
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_start(
+pub extern "system" fn Java_j3_voiceready_Native_start(
     mut env: JNIEnv,
     _: JClass,
     name: JString,
@@ -98,7 +98,7 @@ pub extern "system" fn Java_j3_voicekey_Native_start(
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_j3_voicekey_Native_push(env: JNIEnv, _: JClass, h: jlong, pcm: JFloatArray, n: jint) {
+pub unsafe extern "system" fn Java_j3_voiceready_Native_push(env: JNIEnv, _: JClass, h: jlong, pcm: JFloatArray, n: jint) {
     let Some(s) = (h as *const Session).as_ref() else { return };
     let mut buf = vec![0f32; n.max(0) as usize];
     if buf.is_empty() || env.get_float_array_region(&pcm, 0, &mut buf).is_err() {
@@ -112,7 +112,7 @@ pub unsafe extern "system" fn Java_j3_voicekey_Native_push(env: JNIEnv, _: JClas
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_j3_voicekey_Native_finish(_: JNIEnv, _: JClass, h: jlong) {
+pub unsafe extern "system" fn Java_j3_voiceready_Native_finish(_: JNIEnv, _: JClass, h: jlong) {
     let Some(s) = (h as *const Session).as_ref() else { return };
     if let Some((tx, mut framer)) = lock(&s.0).take() {
         if let Some(f) = framer.flush() {
@@ -123,28 +123,28 @@ pub unsafe extern "system" fn Java_j3_voicekey_Native_finish(_: JNIEnv, _: JClas
 
 /// 未 finish 则先 finish，不影响进行中的识别和回调
 #[no_mangle]
-pub unsafe extern "system" fn Java_j3_voicekey_Native_free(env: JNIEnv, c: JClass, h: jlong) {
+pub unsafe extern "system" fn Java_j3_voiceready_Native_free(env: JNIEnv, c: JClass, h: jlong) {
     if h != 0 {
-        Java_j3_voicekey_Native_finish(env, c, h);
+        Java_j3_voiceready_Native_finish(env, c, h);
         drop(Box::from_raw(h as *mut Session));
     }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_prewarm(mut env: JNIEnv, _: JClass, name: JString) {
+pub extern "system" fn Java_j3_voiceready_Native_prewarm(mut env: JNIEnv, _: JClass, name: JString) {
     if let Some(e) = string(&mut env, &name).and_then(|n| engine(&n)) {
         rt().spawn(async move { e.prewarm().await });
     }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_wtofflineReady(_: JNIEnv, _: JClass) -> jboolean {
+pub extern "system" fn Java_j3_voiceready_Native_wtofflineReady(_: JNIEnv, _: JClass) -> jboolean {
     if wtoffline_dir().is_dir() { JNI_TRUE } else { JNI_FALSE }
 }
 
 /// 解包微信离线语音包，成功返回 null，失败返回错误信息
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_wtofflineUnpack(mut env: JNIEnv, _: JClass, apk: JString) -> jstring {
+pub extern "system" fn Java_j3_voiceready_Native_wtofflineUnpack(mut env: JNIEnv, _: JClass, apk: JString) -> jstring {
     let Some(apk) = string(&mut env, &apk) else { return std::ptr::null_mut() };
     match pack::unpack(apk.as_ref(), &wtoffline_dir()) {
         Ok(()) => std::ptr::null_mut(),
@@ -153,6 +153,6 @@ pub extern "system" fn Java_j3_voicekey_Native_wtofflineUnpack(mut env: JNIEnv, 
 }
 
 #[no_mangle]
-pub extern "system" fn Java_j3_voicekey_Native_wtofflineInfo(env: JNIEnv, _: JClass) -> jstring {
+pub extern "system" fn Java_j3_voiceready_Native_wtofflineInfo(env: JNIEnv, _: JClass) -> jstring {
     env.new_string(format!("{}\n{}\n{}", pack::URL, pack::SIZE, pack::MD5)).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }

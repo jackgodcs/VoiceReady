@@ -3,19 +3,19 @@ import Foundation
 /// 主 App ⇄ 键盘协议 v2，字段与时序说明见 ios/PROTOCOL.md。时间一律为 Unix 秒（Double）
 enum VK {
     static let version = 2
-    static let keyboardBundleID = "do.j3.voicekey.ios.keyboard"
+    static let keyboardBundleID = "do.j3.voiceready.ios.keyboard"
     /// 键盘拉起主 App 开会话；source=keyboard 时主 App 提示用户点左上角返回
-    static let sessionURL = URL(string: "voicekey://session?source=keyboard")!
+    static let sessionURL = URL(string: "voiceready://session?source=keyboard")!
 
     enum Note {
-        static let cmd = "do.j3.voicekey.cmd"
-        static let state = "do.j3.voicekey.state"
-        static let ping = "do.j3.voicekey.ping"
-        static let config = "do.j3.voicekey.config"
-        static let keyboard = "do.j3.voicekey.keyboard"
+        static let cmd = "do.j3.voiceready.cmd"
+        static let state = "do.j3.voiceready.state"
+        static let ping = "do.j3.voiceready.ping"
+        static let config = "do.j3.voiceready.config"
+        static let keyboard = "do.j3.voiceready.keyboard"
         /// 操作按钮 / 快捷指令：让正在显示的键盘开始或结束说话；键盘收到回 hotkeyAck
-        static let hotkey = "do.j3.voicekey.hotkey"
-        static let hotkeyAck = "do.j3.voicekey.hotkey.ack"
+        static let hotkey = "do.j3.voiceready.hotkey"
+        static let hotkeyAck = "do.j3.voiceready.hotkey.ack"
     }
 
     enum File {

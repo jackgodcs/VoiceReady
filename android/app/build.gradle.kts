@@ -7,12 +7,12 @@ plugins {
 }
 
 android {
-    namespace = "j3.voicekey"
+    namespace = "j3.voiceready"
     compileSdk = 36
     ndkVersion = "27.1.12297006"
 
     defaultConfig {
-        applicationId = "do.j3.voicekey"
+        applicationId = "do.j3.voiceready"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

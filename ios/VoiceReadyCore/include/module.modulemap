@@ -1,0 +1,4 @@
+module VoiceReadyCoreFFI {
+    header "voiceready_ffi.h"
+    export *
+}

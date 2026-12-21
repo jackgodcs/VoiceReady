@@ -4,7 +4,7 @@ import UIKit
 
 /// 键盘一出现就在后台加载引擎、预热当前方案，避开首键约 65ms 的加载；之后只在主线程使用
 enum PinyinLoader {
-    private static let queue = DispatchQueue(label: "do.j3.voicekey.pinyin", qos: .userInitiated)
+    private static let queue = DispatchQueue(label: "do.j3.voiceready.pinyin", qos: .userInitiated)
     private static var engine: PinyinEngine?
     private static var sessions: [PinyinLayout: PinyinSession] = [:]
     /// 本进程加载引擎的耗时（毫秒），未加载为 nil

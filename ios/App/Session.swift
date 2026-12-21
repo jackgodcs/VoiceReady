@@ -1,6 +1,6 @@
 import AVFoundation
 import UIKit
-import VoiceKeyCore
+import VoiceReadyCore
 
 /// 会话管理：画中画待机（点麦克风才开麦）或常开麦保活，按键盘命令识别，结果写入 state.json（协议见 ios/PROTOCOL.md）
 final class SessionManager: ObservableObject {

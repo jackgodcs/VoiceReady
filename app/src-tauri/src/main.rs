@@ -23,8 +23,8 @@ use std::sync::{Arc, RwLock};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tokio::sync::mpsc::{self, UnboundedSender};
-use voicekey_core::QwenEngine;
-use voicekey_platform::{self as pf, perm, MicStatus};
+use voiceready_core::QwenEngine;
+use voiceready_platform::{self as pf, perm, MicStatus};
 
 pub struct AppState {
     pub settings: Arc<RwLock<Settings>>,
@@ -168,7 +168,7 @@ fn model_download(app: AppHandle, ch: Channel) {
 
 #[tauri::command]
 fn microphones() -> Vec<String> {
-    voicekey_core::audio::microphones()
+    voiceready_core::audio::microphones()
 }
 
 #[tauri::command]
@@ -183,7 +183,7 @@ fn pick_choose(app: AppHandle, index: usize) {
 
 #[tauri::command]
 fn pick_key(app: AppHandle, key: String) {
-    use voicekey_platform::Special;
+    use voiceready_platform::Special;
     let k = match key.as_str() {
         "ArrowUp" => Special::Up,
         "ArrowDown" => Special::Down,
@@ -237,8 +237,6 @@ fn main() {
     if let Some(code) = offline::worker_main() {
         std::process::exit(code);
     }
-    let settings = Settings::load();
-    let first_run = !settings.onboarded;
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -251,6 +249,15 @@ fn main() {
             update_check, update_install, studio::studio, records::records
         ])
         .setup(move |app| {
+            if let Err(error) = records::migrate(&voiceready_core::util::default_data_dir()) {
+                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                let handle = app.handle().clone();
+                app.dialog().message(format!("旧数据迁移失败，原文件已保留。请退出旧版，检查数据目录权限和磁盘空间后重试。\n{error:#}"))
+                    .kind(MessageDialogKind::Error).show(move |_| handle.exit(1));
+                return Ok(());
+            }
+            let settings = Settings::load();
+            let first_run = !settings.onboarded;
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let (tx, rx) = mpsc::unbounded_channel();
@@ -269,7 +276,7 @@ fn main() {
             controller::spawn(handle.clone(), qwen, rx);
             studio::setup(&handle);
             let audio_tx = handle.state::<AppState>().tx.clone();
-            voicekey_core::audio::watch_microphones(move |mics| {
+            voiceready_core::audio::watch_microphones(move |mics| {
                 let _ = audio_tx.send(Msg::MicrophonesChanged(mics));
             });
             ui::create_overlays(&handle)?;

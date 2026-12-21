@@ -43,10 +43,10 @@ public final class PinyinEngine {
         traits.prebuilt_data_dir = c(data.appendingPathComponent("build").path)
         traits.user_data_dir = c(userDirectory.path)
         traits.staging_dir = c(userDirectory.appendingPathComponent("build").path)
-        traits.distribution_name = c("VoiceKey")
-        traits.distribution_code_name = c("voicekey")
+        traits.distribution_name = c("VoiceReady")
+        traits.distribution_code_name = c("voiceready")
         traits.distribution_version = c("1")
-        traits.app_name = c("rime.voicekey")
+        traits.app_name = c("rime.voiceready")
         traits.min_log_level = 3
         Self.setupOnce(api, &traits)
         api.initialize(&traits)

@@ -67,7 +67,9 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
-          echo "MACOS_IDENTITY=VoiceKey Self-Signed" >> "$GITHUB_ENV"
+          IDENTITY=$(security find-identity -p codesigning "$KC" | awk '/[0-9A-F]{40}/ && !found {print $2; found=1}')
+          test -n "$IDENTITY"
+          echo "MACOS_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Build
         working-directory: app

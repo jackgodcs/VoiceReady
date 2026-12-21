@@ -10,8 +10,8 @@ final class AppGroupTests: XCTestCase {
         XCTAssertFalse(read)
     }
 
-    func testRenamedGroupPrefersDefaultPrefixThenVoiceKey() {
-        let renamed = d + ".ABCDE12345", other = "group.x.VoiceKey", junk = "group.aaa"
+    func testRenamedGroupPrefersDefaultPrefixThenVoiceReady() {
+        let renamed = d + ".ABCDE12345", other = "group.x.VoiceReady", junk = "group.aaa"
         let all = [junk, other, renamed]
         XCTAssertEqual(Bus.resolveGroup(canOpen: { $0 != self.d }) { all }, renamed)
         XCTAssertEqual(Bus.resolveGroup(canOpen: { $0 != self.d && $0 != renamed }) { all + all }, other)

@@ -1,5 +1,5 @@
 [package]
-name = "voicekey-hanbao"
+name = "voiceready-hanbao"
 version.workspace = true
 edition.workspace = true
 
